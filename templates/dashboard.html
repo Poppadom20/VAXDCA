@@ -42,31 +42,31 @@
 </style>
 
 {# ── Summary bar ──────────────────────────────────────────────────────── #}
-<div class="d-flex flex-wrap gap-3 align-items-center mb-4">
-  <div>
+<div class="dash-stats-grid d-flex flex-wrap gap-3 align-items-center mb-4">
+  <div class="dash-stat">
     <span class="g-label">Open Positions</span>
-    <span class="fs-4 fw-bold neon-cyan" style="color:#00d4ff;text-shadow:0 0 14px rgba(0,212,255,.5)">
+    <span class="fs-4 fw-bold" style="color:#00d4ff;text-shadow:0 0 14px rgba(0,212,255,.5)">
       {{ all_positions | length }}
     </span>
   </div>
-  <div style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
     <span class="g-label">Total Invested</span>
     <span class="fs-4 fw-bold" style="color:#a78bfa;text-shadow:0 0 14px rgba(167,139,250,.4)">
       {{ fmt_gbp(total_gbp_invested) }}
     </span>
   </div>
-  <div style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
     <span class="g-label">Signals Active</span>
     <span class="fs-4 fw-bold" style="color:#ffc107;text-shadow:0 0 14px rgba(255,193,7,.4)">
       {{ num_signals }}
     </span>
   </div>
-  <div style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
     <span class="g-label">GBP/USD</span>
     <span class="fw-bold" style="color:rgba(255,255,255,.55)">{{ "%.4f"|format(fx_rate) }}</span>
   </div>
-  <div class="ms-auto d-flex gap-2">
-    <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices')">
+  <div class="ms-auto d-none d-md-flex gap-2">
+    <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices', event)">
       <i class="bi bi-arrow-repeat"></i> Refresh
     </button>
   </div>

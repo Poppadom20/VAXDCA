@@ -287,22 +287,58 @@ body {
 a { color: inherit; }
 a:hover { color: var(--vax-green); }
 
+/* ─── Mobile bottom tab bar ──────────────────────────────────────────────── */
+
+.mobile-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(8,12,20,0.96);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 1px solid rgba(0,230,118,0.18);
+  box-shadow: 0 -4px 24px rgba(0,0,0,0.5);
+  z-index: 1040;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mobile-nav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 4px 5px;
+  color: rgba(255,255,255,.35);
+  text-decoration: none;
+  font-size: .58rem;
+  letter-spacing: .03em;
+  gap: 2px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: color .15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.mobile-nav-item i { font-size: 1.15rem; line-height: 1; }
+.mobile-nav-item.active { color: var(--vax-green); }
+.mobile-nav-item.active i { text-shadow: 0 0 10px rgba(0,230,118,.5); }
+.mobile-nav-item:hover { color: rgba(255,255,255,.65); }
+.mobile-nav-scan { color: rgba(0,212,255,.55); }
+.mobile-nav-scan:hover, .mobile-nav-scan:active { color: var(--neon-cyan); }
+
 /* ─── Mobile / PWA ───────────────────────────────────────────────────────── */
 
 @media (max-width: 767px) {
-  /* Navbar: stack brand + nav links, hide scan buttons behind a toggle */
-  .navbar .container-fluid { flex-wrap: wrap; gap: 6px; }
-  .navbar-nav { flex-wrap: wrap; gap: 4px 10px; }
-  .nav-link { font-size: .82rem; padding: 2px 0 !important; }
-  .navbar-brand { font-size: .95rem; }
+  /* Navbar: single row — brand + FX + refresh only */
+  .navbar .container-fluid { flex-wrap: nowrap; gap: 6px; }
+  .navbar-brand { font-size: .9rem; }
+  #fx-display { font-size: .68rem; }
+  .navbar .ms-auto .btn { font-size: .72rem; padding: 4px 10px; }
 
-  /* Scan buttons row collapses to a small strip */
-  .navbar .ms-auto { margin-left: 0 !important; order: 3; width: 100%; }
-  .navbar .ms-auto .btn { font-size: .7rem; padding: 3px 8px; }
-  #fx-display { font-size: .7rem; }
-
-  /* Page padding */
+  /* Page padding + clear bottom nav */
   .container-fluid.px-4 { padding-left: 12px !important; padding-right: 12px !important; }
+  .container-fluid.py-3 { padding-bottom: calc(60px + env(safe-area-inset-bottom) + 8px) !important; }
 
   /* Tables: horizontal scroll, tighter cells */
   .table-responsive-mobile { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -311,20 +347,32 @@ a:hover { color: var(--vax-green); }
   /* Stat value smaller on phone */
   .stat-value { font-size: 1.5rem; }
 
+  /* Dashboard stats 2×2 grid */
+  .dash-stats-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 1rem;
+  }
+  .dash-stat-sep { display: none !important; }
+  .dash-stats-grid .ms-auto { grid-column: 1 / -1; justify-self: end; }
+
+  /* Position cards: tighter */
+  .pos-card { padding: .85rem 1rem; }
+
   /* Chart popup full-width on mobile */
   .chart-popup {
     width: 100vw !important;
     left: 0 !important;
     top: auto !important;
-    bottom: 0 !important;
+    bottom: calc(60px + env(safe-area-inset-bottom)) !important;
     border-radius: 16px 16px 0 0 !important;
-    max-height: 85vh;
+    max-height: 80vh;
     overflow-y: auto;
   }
   .chart-tv-wrap { height: 280px; }
 
-  /* Safe area insets for iPhone notch / home bar */
-  body { padding-bottom: env(safe-area-inset-bottom); }
+  /* Safe area insets for iPhone notch */
   .navbar { padding-top: env(safe-area-inset-top); }
 }
 

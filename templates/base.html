@@ -28,7 +28,8 @@
     <a class="navbar-brand fw-bold text-vax" href="/">
       <i class="bi bi-graph-up-arrow"></i> VAX DCA
     </a>
-    <div class="navbar-nav flex-row gap-3 ms-3">
+    <!-- Desktop nav links (hidden on mobile — bottom tab bar handles that) -->
+    <div class="navbar-nav flex-row gap-3 ms-3 d-none d-md-flex">
       <a class="nav-link {% if request.url.path == '/' %}active{% endif %}" href="/">Dashboard</a>
       <a class="nav-link {% if '/screener' in request.url.path %}active{% endif %}" href="/screener">Screener</a>
       <a class="nav-link {% if '/watchlist' in request.url.path %}active{% endif %}" href="/watchlist">Watchlist</a>
@@ -37,16 +38,40 @@
     <div class="ms-auto d-flex gap-2 align-items-center">
       <span class="text-muted small" id="fx-display">Loading FX…</span>
       <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices', event)" title="Rescan prices &amp; MRH for all watchlist symbols">
-        <i class="bi bi-arrow-repeat"></i> Prices
+        <i class="bi bi-arrow-repeat"></i> <span class="d-none d-md-inline">Prices</span>
       </button>
-      <button class="btn btn-sm btn-outline-info" onclick="scanWatchlistFundamentals(event)" title="Refresh fundamentals for watchlist symbols only (~1 min)">
+      <button class="btn btn-sm btn-outline-info d-none d-md-inline-flex" onclick="scanWatchlistFundamentals(event)" title="Refresh fundamentals for watchlist symbols only (~1 min)">
         <i class="bi bi-database-check"></i> ⚙ Fundamentals
       </button>
-      <button class="btn btn-sm btn-outline-warning" onclick="confirmFundamentalScan(event)" title="Full NYSE/NASDAQ fundamental scan — takes several hours">
+      <button class="btn btn-sm btn-outline-warning d-none d-md-inline-flex" onclick="confirmFundamentalScan(event)" title="Full NYSE/NASDAQ fundamental scan — takes several hours">
         <i class="bi bi-database-gear"></i> Full Screener
       </button>
     </div>
   </div>
+</nav>
+
+<!-- Mobile bottom tab bar -->
+<nav class="mobile-bottom-nav d-flex d-md-none">
+  <a href="/" class="mobile-nav-item {% if request.url.path == '/' %}active{% endif %}">
+    <i class="bi bi-grid-1x2-fill"></i>
+    <span>Dashboard</span>
+  </a>
+  <a href="/screener" class="mobile-nav-item {% if '/screener' in request.url.path %}active{% endif %}">
+    <i class="bi bi-funnel-fill"></i>
+    <span>Screener</span>
+  </a>
+  <a href="/watchlist" class="mobile-nav-item {% if '/watchlist' in request.url.path %}active{% endif %}">
+    <i class="bi bi-bookmark-star-fill"></i>
+    <span>Watchlist</span>
+  </a>
+  <a href="/accounts" class="mobile-nav-item {% if '/accounts' in request.url.path %}active{% endif %}">
+    <i class="bi bi-wallet2"></i>
+    <span>Accounts</span>
+  </a>
+  <button class="mobile-nav-item mobile-nav-scan" onclick="triggerScan('prices', event)" title="Refresh prices">
+    <i class="bi bi-arrow-repeat"></i>
+    <span>Refresh</span>
+  </button>
 </nav>
 
 <div class="container-fluid px-4 py-3">
