@@ -128,8 +128,7 @@ async def dashboard(request: Request):
         1 if w.get("signal_status") == "approaching" else 2
     ))
 
-    return templates.TemplateResponse("dashboard.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "dashboard.html", {
         "all_positions": all_positions,
         "signals": signals,
         "accounts": accounts,
@@ -184,8 +183,7 @@ async def screener(request: Request):
 
     occupied_sectors = _get_occupied_sectors()
 
-    return templates.TemplateResponse("screener.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "screener.html", {
         "stocks": rest,
         "hot_stocks": hot,
         "occupied_sectors": occupied_sectors,
@@ -196,8 +194,7 @@ async def screener(request: Request):
 async def screener_all(request: Request):
     """Show all scanned stocks including those that fail."""
     stocks = db.get_all_stocks()
-    return templates.TemplateResponse("screener.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "screener.html", {
         "stocks": stocks,
         "show_all": True,
     })
@@ -226,8 +223,7 @@ async def watchlist_view(request: Request):
     sector_counts = Counter(item.get("sector") or "Unknown" for item in items)
     occupied_sectors = _get_occupied_sectors()
 
-    return templates.TemplateResponse("watchlist.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "watchlist.html", {
         "items": items,
         "fx_rate": fx,
         "sector_counts": dict(sorted(sector_counts.items(), key=lambda x: -x[1])),
@@ -368,8 +364,7 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
         and any(s != symbol for s in occupied_sectors[this_sector])
     )
 
-    return templates.TemplateResponse("position.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "position.html", {
         "item": item,
         "stock": stock or {},
         "calc": calc,
@@ -444,8 +439,7 @@ async def add_position_entry(
 @app.get("/accounts", response_class=HTMLResponse)
 async def accounts_page(request: Request):
     accounts = db.get_accounts()
-    return templates.TemplateResponse("accounts.html", {
-        "request": request,
+    return templates.TemplateResponse(request, "accounts.html", {
         "accounts": accounts,
         "fx_rate": fetcher.get_gbp_usd(),
     })
