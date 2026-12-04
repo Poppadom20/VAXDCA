@@ -1,0 +1,635 @@
+{% extends "base.html" %}
+{% block title %}Screener — VAX DCA{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h5 class="mb-0 fw-bold">VAX Screener</h5>
+    <small class="text-muted">{{ (stocks|length) + (hot_stocks|length) }} fundamental passes · hover a symbol for chart</small>
+  </div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-sm btn-vax" onclick="triggerScan('fundamentals')">
+      <i class="bi bi-search"></i> Re-scan
+    </button>
+  </div>
+</div>
+
+<!-- VAX criteria chips -->
+<div class="vax-criteria-bar mb-3">
+  <div class="d-flex align-items-center gap-2" style="overflow-x:auto;padding-bottom:2px;scrollbar-width:none">
+    <span class="text-vax fw-bold flex-shrink-0" style="font-size:.68rem;letter-spacing:.12em">VAX CRITERIA</span>
+    {% set chips = [
+      ("bi-graph-up-arrow", "ROE",          "> 10%",   "chip--green"),
+      ("bi-arrow-repeat",   "ROI",          "> 10%",   "chip--cyan"),
+      ("bi-building",       "ROA",          "> 10%",   "chip--teal"),
+      ("bi-calendar-check", "EPS This Yr",  "> 10%",   "chip--blue"),
+      ("bi-calendar2-plus", "EPS Next Yr",  "> 10%",   "chip--blue"),
+      ("bi-calendar3",      "EPS 5yr",      "> 10%",   "chip--blue"),
+      ("bi-tags",           "PEG",          "< 1",     "chip--purple"),
+      ("bi-shield-check",   "D/E",          "< 0.4",   "chip--orange"),
+      ("bi-people",         "Institutional","30–90%",  "chip--pink"),
+      ("bi-bar-chart-line", "Mkt Cap",      "> $1B",   "chip--cyan"),
+    ] %}
+    {% for icon, label, val, color in chips %}
+    <span class="criterion-chip {{ color }} flex-shrink-0">
+      <i class="bi {{ icon }} chip-icon"></i>
+      <span class="chip-label">{{ label }}</span>
+      <span class="chip-value">{{ val }}</span>
+    </span>
+    {% endfor %}
+  </div>
+</div>
+
+{# ── Ready / Approaching section ─────────────────────────────────────────── #}
+{% if hot_stocks %}
+<div class="mb-4">
+  <div class="d-flex align-items-center gap-2 mb-2">
+    <i class="bi bi-lightning-charge-fill" style="color:var(--vax-green)"></i>
+    <span class="fw-bold glow-green">Ready & Approaching</span>
+    <span class="badge badge-ready ms-1">{{ hot_stocks|length }}</span>
+  </div>
+  <div class="card" style="border-color:rgba(0,230,118,.25)!important;box-shadow:0 0 24px rgba(0,230,118,.07)">
+    <div class="card-body p-0 table-responsive-mobile">
+      <table class="table table-dark table-hover mb-0">
+        <thead><tr>
+          <th>Symbol</th><th>Name</th><th>Sector</th>
+          <th>Price</th>
+          <th>ROE</th><th>ROI</th><th>ROA</th>
+          <th>EPS YR</th><th>EPS NY</th><th>PEG</th><th>D/E</th>
+          <th>MRH Price</th><th>Drop</th><th>Calculator</th>
+          <th>Status</th><th></th>
+        </tr></thead>
+        <tbody>
+        {% for s in hot_stocks %}
+        <tr data-sym="{{ s.symbol }}">
+          <td class="fw-bold symbol-hover-trigger"
+              onmouseenter="scheduleChart('{{ s.symbol }}','{{ (s.name or '')|replace("'","") }}',event)"
+              onmouseleave="cancelOrKeepChart(event)">
+            <a href="/position/{{ s.symbol }}" class="text-white text-decoration-none">{{ s.symbol }}</a>
+            <i class="bi bi-graph-up symbol-chart-hint"></i>
+          </td>
+          <td class="text-muted small">{{ (s.name or '')[:22] }}</td>
+          {% set sec_occ = s.sector and s.sector in occupied_sectors %}
+          <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
+              {% if sec_occ %}title="Sector occupied by {{ occupied_sectors[s.sector]|join(', ') }}"{% endif %}>
+            {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
+          </td>
+          <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
+          <td class="{{ 'text-vax' if s.roe and s.roe >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roe) }}</td>
+          <td class="{{ 'text-vax' if s.roi and s.roi >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roi) }}</td>
+          <td class="{{ 'text-vax' if s.roa and s.roa >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roa) }}</td>
+          <td class="{{ 'text-vax' if s.eps_growth_ttm and s.eps_growth_ttm >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.eps_growth_ttm) }}</td>
+          <td class="{{ 'text-vax' if s.eps_next_yr_pct and s.eps_next_yr_pct >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.eps_next_yr_pct) }}</td>
+          <td class="{{ 'text-vax' if s.peg_ratio and s.peg_ratio < 1 else 'text-danger' }}">
+            {{ "%.2f"|format(s.peg_ratio) if s.peg_ratio else 'N/A' }}
+          </td>
+          <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.4 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+          <td class="text-muted small">{{ fmt_usd(s.mrh_price) if s.mrh_price else '—' }}</td>
+          <td class="fw-bold {% if s.signal_status == 'ready' %}text-vax{% elif s.signal_status == 'approaching' %}text-warning{% else %}text-danger{% endif %}">
+            {% if s.current_drop_pct is not none %}{{ "%.1f"|format(s.current_drop_pct*100) }}%{% else %}—{% endif %}
+          </td>
+          <td class="text-muted">{% if s.calculator_pct %}{{ s.calculator_pct }}%{% else %}—{% endif %}</td>
+          <td>
+            {% if s.signal_status == 'ready' %}
+              <span class="badge badge-ready">READY</span>
+            {% elif s.signal_status == 'approaching' %}
+              <span class="badge badge-approaching">APPROACHING</span>
+            {% else %}
+              <span class="badge" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#4a5568;font-size:.68rem">WATCHING</span>
+            {% endif %}
+          </td>
+          <td>
+            <a href="/position/{{ s.symbol }}" class="btn btn-sm btn-vax py-0">
+              <i class="bi bi-calculator"></i>
+            </a>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{# ── All fundamental passes ───────────────────────────────────────────────── #}
+<div class="d-flex align-items-center gap-2 mb-2">
+  <i class="bi bi-funnel-fill" style="color:var(--neon-cyan)"></i>
+  <span class="fw-bold glow-cyan">All Fundamental Passes</span>
+  <span class="badge badge-watching ms-1">{{ stocks|length }}</span>
+  {% if hot_stocks %}<small class="text-muted">({{ hot_stocks|length }} ready/approaching shown above)</small>{% endif %}
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-dark table-hover table-sm mb-0">
+        <thead>
+          <tr>
+            <th>Symbol</th><th>Name</th><th>Sector</th>
+            <th>Price</th>
+            <th>ROE</th><th>ROI</th><th>ROA</th>
+            <th>EPS YR</th><th>EPS NY</th><th>EPS 5Y</th>
+            <th>PEG</th><th>D/E</th><th>Inst%</th>
+            <th>Mkt Cap</th><th>MRH</th><th>Drop</th><th>Calc</th><th>Signal</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for s in stocks %}
+        <tr data-sym="{{ s.symbol }}">
+          <td class="fw-bold symbol-hover-trigger"
+              onmouseenter="scheduleChart('{{ s.symbol }}','{{ (s.name or '')|replace("'","") }}',event)"
+              onmouseleave="cancelOrKeepChart(event)">
+            <a href="/position/{{ s.symbol }}" class="text-white text-decoration-none">{{ s.symbol }}</a>
+            <i class="bi bi-graph-up symbol-chart-hint"></i>
+          </td>
+          <td class="text-muted small">{{ (s.name or '')[:25] }}</td>
+          {% set sec_occ = s.sector and s.sector in occupied_sectors %}
+          <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
+              {% if sec_occ %}title="Sector occupied by {{ occupied_sectors[s.sector]|join(', ') }}"{% endif %}>
+            {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
+          </td>
+          <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
+          <td class="{{ 'text-vax' if s.roe and s.roe >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roe) }}</td>
+          <td class="{{ 'text-vax' if s.roi and s.roi >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roi) }}</td>
+          <td class="{{ 'text-vax' if s.roa and s.roa >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roa) }}</td>
+          <td class="{{ 'text-vax' if s.eps_growth_ttm and s.eps_growth_ttm >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.eps_growth_ttm) }}</td>
+          <td class="{{ 'text-vax' if s.eps_next_yr_pct and s.eps_next_yr_pct >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.eps_next_yr_pct) }}</td>
+          <td class="{{ 'text-vax' if s.eps_5yr_pct and s.eps_5yr_pct >= 0.10 else 'text-muted' }}">
+            {{ fmt_pct(s.eps_5yr_pct) if s.eps_5yr_pct else '—' }}
+          </td>
+          <td class="{{ 'text-vax' if s.peg_ratio and s.peg_ratio < 1 else 'text-danger' }}">
+            {{ "%.2f"|format(s.peg_ratio) if s.peg_ratio else 'N/A' }}
+          </td>
+          <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.4 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+          <td class="{{ 'text-vax' if s.institutional_pct and 0.3 <= s.institutional_pct <= 0.9 else 'text-danger' }}">{{ fmt_pct(s.institutional_pct) }}</td>
+          <td class="text-muted small">
+            {% if s.market_cap_usd %}
+              {% if s.market_cap_usd >= 1e12 %}{{ "%.1f"|format(s.market_cap_usd/1e12) }}T
+              {% elif s.market_cap_usd >= 1e9 %}{{ "%.1f"|format(s.market_cap_usd/1e9) }}B
+              {% else %}{{ "%.0f"|format(s.market_cap_usd/1e6) }}M{% endif %}
+            {% else %}N/A{% endif %}
+          </td>
+          <td class="text-muted small">{{ fmt_usd(s.mrh_price) if s.mrh_price else '—' }}</td>
+          {% set ready_thresh = (s.calculator_pct / 200) if s.calculator_pct else 0.20 %}
+          <td class="fw-bold {% if s.signal_status == 'ready' %}text-vax{% elif s.signal_status == 'approaching' %}text-warning{% elif s.current_drop_pct is not none and s.current_drop_pct >= ready_thresh %}text-vax{% elif s.current_drop_pct is not none and s.current_drop_pct >= (ready_thresh - 0.05) %}text-warning{% elif s.mrh_price %}text-danger{% else %}text-muted{% endif %}">
+            {% if s.current_drop_pct is not none %}{{ "%.1f"|format(s.current_drop_pct*100) }}%{% else %}—{% endif %}
+          </td>
+          <td class="text-muted small">{% if s.calculator_pct %}{{ s.calculator_pct }}%{% else %}—{% endif %}</td>
+          <td>
+            {% if s.signal_status == 'ready' %}<span class="badge badge-ready">READY</span>
+            {% elif s.signal_status == 'approaching' %}<span class="badge badge-approaching">APPROACHING</span>
+            {% elif s.signal_status == 'watching' %}<span class="badge badge-watching">WATCHING</span>
+            {% elif s.signal_status == 'entry_zone' %}<span class="badge badge-entry">ENTRY ZONE</span>
+            {% elif s.on_watchlist %}<span class="badge" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#8b949e;font-size:.68rem">ON WATCH</span>
+            {% else %}<span class="badge" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:#4a5568;font-size:.68rem">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if not s.on_watchlist %}
+            <form method="post" action="/watchlist/add/{{ s.symbol }}" class="d-inline">
+              <button type="submit" class="btn btn-sm btn-vax py-0" title="Add to watchlist"><i class="bi bi-plus"></i></button>
+            </form>
+            {% else %}
+            <a href="/position/{{ s.symbol }}" class="btn btn-sm btn-outline-secondary py-0"><i class="bi bi-arrow-right"></i></a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="18" class="text-center py-5">
+            <i class="bi bi-binoculars d-block mb-2" style="font-size:2rem;color:var(--text-muted)"></i>
+            <span class="text-muted">Scan running in background — results appear as stocks are processed.</span>
+            <div class="mt-3">
+              <button class="btn btn-vax btn-sm" onclick="triggerScan('fundamentals')">
+                <i class="bi bi-search me-1"></i>Run Fundamental Scan
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{# ── Chart hover popup ────────────────────────────────────────────────────── #}
+<div id="chart-popup" class="chart-popup" onmouseenter="keepChart()" onmouseleave="hideChart()">
+  <div class="chart-popup-header">
+    <span id="chart-popup-symbol" class="symbol-label"></span>
+    <span id="chart-popup-name" class="name-label"></span>
+    <div class="d-flex gap-1 me-2" id="chart-period-btns">
+      <button class="chart-period-btn" data-period="1m" onclick="setChartPeriod('1m')">1M</button>
+      <button class="chart-period-btn" data-period="3m" onclick="setChartPeriod('3m')">3M</button>
+      <button class="chart-period-btn active" data-period="1y" onclick="setChartPeriod('1y')">1Y</button>
+      <button class="chart-period-btn" data-period="3y" onclick="setChartPeriod('3y')">3Y</button>
+      <button class="chart-period-btn" data-period="5y" onclick="setChartPeriod('5y')">5Y</button>
+    </div>
+    <button id="screener-measure-btn" class="chart-period-btn" onclick="toggleScreenerMeasure()" title="Measure tool — click two points to see % change (M)"><i class="bi bi-rulers"></i></button>
+    <button class="chart-popup-close" onclick="hideChart(true)">✕</button>
+  </div>
+  <div class="chart-tv-wrap" id="chart-tv-wrap">
+    <div id="tv-chart-host"></div>
+  </div>
+  <div id="chart-sr-info" style="font-size:.7rem;color:var(--text-muted);padding:5px 14px 7px;border-top:1px solid rgba(255,255,255,0.05)">
+    <span id="chart-ohlcv-legend" style="font-family:monospace;font-size:.7rem;color:#6e7a8a;margin-right:12px"></span>
+    <span id="chart-lines-info" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center"></span>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ── Live price loader ────────────────────────────────────────────────────────
+(function () {
+  const cells = document.querySelectorAll('td.live-price[data-sym]');
+  if (!cells.length) return;
+  const symbols = [...new Set([...cells].map(c => c.dataset.sym))].join(',');
+
+  async function loadPrices() {
+    try {
+      const r = await fetch('/api/prices?symbols=' + encodeURIComponent(symbols));
+      const data = await r.json();
+      cells.forEach(cell => {
+        const d = data[cell.dataset.sym];
+        if (!d || !d.price) { cell.innerHTML = '<span class="text-muted">—</span>'; return; }
+        const chg = d.change_pct;
+        const color = chg === null ? '#8b949e' : chg >= 0 ? 'var(--vax-green)' : '#ff4081';
+        const arrow = chg === null ? '' : chg >= 0 ? '▲' : '▼';
+        const chgStr = chg !== null ? `<span style="font-size:.68rem;color:${color};margin-left:3px">${arrow}${Math.abs(chg).toFixed(2)}%</span>` : '';
+        cell.innerHTML = `<span style="color:${color}">$${d.price.toFixed(2)}</span>${chgStr}`;
+      });
+    } catch(e) {}
+  }
+
+  loadPrices();
+  setInterval(loadPrices, 60000); // refresh every 60s
+})();
+</script>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+(function() {
+  'use strict';
+
+  let activeSymbol  = null;
+  let activeName    = '';
+  let activePeriod  = '1y';
+  let hoverTimer    = null;
+  let pinned        = false;
+  let lwChart       = null;   // current LightweightCharts instance
+  let candleSeries  = null;
+  let volSeries     = null;
+
+  // Measure tool state
+  let _measureMode   = false;
+  let _measureAnchor = null;
+  let _measureLocked = false;
+  let _measureTip    = null;
+
+  window.toggleScreenerMeasure = function() {
+    _measureMode = !_measureMode;
+    _measureAnchor = null;
+    _measureLocked = false;
+    if (_measureTip) _measureTip.style.display = 'none';
+    const btn = document.getElementById('screener-measure-btn');
+    if (btn) {
+      btn.style.background  = _measureMode ? 'rgba(0,212,255,.18)' : '';
+      btn.style.borderColor = _measureMode ? 'rgba(0,212,255,.55)' : '';
+      btn.style.color       = _measureMode ? '#00d4ff' : '';
+    }
+    const host = document.getElementById('tv-chart-host');
+    if (host) host.style.cursor = _measureMode ? 'crosshair' : '';
+  };
+
+  // ── Public event handlers (called from inline html) ─────────────────────
+
+  window.scheduleChart = function(symbol, name, e) {
+    if (pinned) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => _openChart(symbol, name, e), 380);
+  };
+
+  window.cancelOrKeepChart = function() {
+    clearTimeout(hoverTimer);
+    if (!pinned) hoverTimer = setTimeout(() => { if (!pinned) _hidePopup(); }, 320);
+  };
+
+  window.keepChart = function() { pinned = true; clearTimeout(hoverTimer); };
+
+  window.hideChart = function(force) {
+    pinned = false;
+    if (force) { _hidePopup(); return; }
+    hoverTimer = setTimeout(() => { if (!pinned) _hidePopup(); }, 260);
+  };
+
+  window.setChartPeriod = function(period) {
+    activePeriod = period;
+    document.querySelectorAll('.chart-period-btn').forEach(b =>
+      b.classList.toggle('active', b.dataset.period === period));
+    if (activeSymbol) _loadAndRender(activeSymbol, period);
+  };
+
+  // ── Core logic ───────────────────────────────────────────────────────────
+
+  function _openChart(symbol, name, e) {
+    activeSymbol = symbol;
+    activeName   = name;
+
+    const popup = document.getElementById('chart-popup');
+    document.getElementById('chart-popup-symbol').textContent = symbol;
+    document.getElementById('chart-popup-name').textContent   = name;
+
+    // Position popup near cursor, keep within viewport
+    const popW = 740, popH = 510;
+    let x = e.clientX + 22;
+    let y = e.clientY - 110 + window.scrollY;
+    if (x + popW > window.innerWidth  - 8) x = e.clientX - popW - 14;
+    if (x < 8) x = 8;
+    if (y - window.scrollY + popH > window.innerHeight - 8)
+      y = window.scrollY + window.innerHeight - popH - 8;
+    if (y < window.scrollY + 8) y = window.scrollY + 8;
+    popup.style.left = x + 'px';
+    popup.style.top  = y + 'px';
+    popup.classList.add('visible');
+
+    _loadAndRender(symbol, activePeriod);
+  }
+
+  async function _loadAndRender(symbol, period) {
+    const host = document.getElementById('tv-chart-host');
+    host.innerHTML = '<div style="height:400px;display:flex;align-items:center;justify-content:center;color:#4a5568;font-size:.8rem"><i class="bi bi-arrow-repeat" style="animation:spin 1s linear infinite;margin-right:6px"></i>Loading chart…</div>';
+    document.getElementById('chart-lines-info').innerHTML = '';
+
+    let data;
+    try {
+      const r = await fetch(`/api/chart/${symbol}?period=${period}`);
+      data = await r.json();
+    } catch (err) {
+      host.innerHTML = '<div style="height:400px;display:flex;align-items:center;justify-content:center;color:#ff4081">Failed to load data</div>';
+      return;
+    }
+
+    if (!data.ohlcv || data.ohlcv.length === 0) {
+      host.innerHTML = '<div style="height:400px;display:flex;align-items:center;justify-content:center;color:#6e7a8a">No data available</div>';
+      return;
+    }
+
+    // Destroy previous chart
+    if (lwChart) { try { lwChart.remove(); } catch(e) {} lwChart = null; }
+    host.innerHTML = '';
+
+    // Create chart
+    lwChart = LightweightCharts.createChart(host, {
+      width:  host.clientWidth || 700,
+      height: 390,
+      layout: {
+        background: { type: 'solid', color: '#06080e' },
+        textColor:  '#6e7a8a',
+        fontSize:   11,
+      },
+      grid: {
+        vertLines: { color: 'rgba(255,255,255,0.03)' },
+        horzLines: { color: 'rgba(255,255,255,0.04)' },
+      },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      rightPriceScale: {
+        borderColor: 'rgba(255,255,255,0.08)',
+        scaleMargins: { top: 0.08, bottom: 0.22 },
+      },
+      timeScale: {
+        borderColor:  'rgba(255,255,255,0.08)',
+        timeVisible:  true,
+        secondsVisible: false,
+      },
+      handleScroll:   true,
+      handleScale:    true,
+    });
+
+    // Candlestick series
+    candleSeries = lwChart.addCandlestickSeries({
+      upColor:          '#00e676',
+      downColor:        '#ff4081',
+      borderVisible:    false,
+      wickUpColor:      '#00b050',
+      wickDownColor:    '#c62828',
+    });
+    candleSeries.setData(data.ohlcv);
+
+    // Volume histogram (bottom 20% of pane)
+    const volSeries = lwChart.addHistogramSeries({
+      color:     'rgba(68,138,255,0.25)',
+      priceFormat: { type: 'volume' },
+      priceScaleId: 'volume',
+      scaleMargins: { top: 0.82, bottom: 0 },
+    });
+    volSeries.setData(data.ohlcv.map(c => ({
+      time:  c.time,
+      value: c.volume,
+      color: c.close >= c.open ? 'rgba(0,230,118,0.18)' : 'rgba(255,64,129,0.18)',
+    })));
+
+    // ── Overlay price lines ──────────────────────────────────────────────
+    const LINE_STYLE = LightweightCharts.LineStyle;
+    const styleMap = { solid: LINE_STYLE.Solid, dashed: LINE_STYLE.Dashed, dotted: LINE_STYLE.Dotted };
+
+    if (data.lines && data.lines.length) {
+      data.lines.forEach(l => {
+        candleSeries.createPriceLine({
+          price:     l.price,
+          color:     l.color,
+          lineWidth: l.width || 1,
+          lineStyle: styleMap[l.style] ?? LINE_STYLE.Solid,
+          axisLabelVisible: true,
+          title:     l.label || '',
+        });
+      });
+    }
+
+    // ── S/R horizontal levels (pivot clusters) ───────────────────────────
+    if (data.sr_lines && data.sr_lines.length) {
+      data.sr_lines.forEach(l => {
+        candleSeries.createPriceLine({
+          price:     l.price,
+          color:     l.color || 'rgba(139,92,246,0.45)',
+          lineWidth: 1,
+          lineStyle: LINE_STYLE.Solid,
+          axisLabelVisible: false,
+          title: '',
+        });
+      });
+    }
+
+    // ── Diagonal trend lines (support / resistance) ──────────────────────
+    if (data.trendlines && data.trendlines.length) {
+      data.trendlines.forEach(tl => {
+        const trendSeries = lwChart.addLineSeries({
+          color:     tl.color || '#8b5cf6',
+          lineWidth: tl.width || 1,
+          lineStyle: LINE_STYLE.Solid,
+          priceLineVisible:       false,
+          lastValueVisible:       false,
+          crosshairMarkerVisible: false,
+        });
+        trendSeries.setData(tl.points);
+      });
+    }
+
+    lwChart.timeScale().fitContent();
+
+    // ── Measure tool ─────────────────────────────────────────────────────
+    // Ensure tooltip element exists inside host
+    if (!_measureTip) {
+      _measureTip = document.createElement('div');
+      _measureTip.style.cssText = [
+        'position:absolute;pointer-events:none;z-index:50',
+        'background:rgba(6,8,14,.92);border:1px solid rgba(0,212,255,.4)',
+        'border-radius:8px;padding:.45rem .75rem;font-size:.72rem',
+        'color:#e2e8f0;line-height:1.55;white-space:nowrap',
+        'display:none'
+      ].join(';');
+    }
+    host.style.position = 'relative';
+    if (!host.contains(_measureTip)) host.appendChild(_measureTip);
+    // Reset measure state when new chart loads
+    _measureAnchor = null;
+    _measureLocked = false;
+    if (!_measureMode) { if (_measureTip) _measureTip.style.display = 'none'; }
+
+    lwChart.subscribeCrosshairMove(function(param) {
+      // ── OHLCV legend ──
+      const legendEl = document.getElementById('chart-ohlcv-legend');
+      if (legendEl) {
+        const bar = param.seriesData && param.seriesData.get(candleSeries);
+        if (bar && param.time) {
+          const up = bar.close >= bar.open;
+          const c  = up ? '#00e676' : '#ff4081';
+          const sep = '<span style="color:#2d3748;margin:0 4px">·</span>';
+          const fmtTs = ts => new Date(ts * 1000).toISOString().slice(0,10);
+          legendEl.innerHTML = [
+            `<span style="color:rgba(255,255,255,.32);margin-right:6px">${fmtTs(param.time)}</span>`,
+            `<span style="color:#666">O</span><span style="color:${c}"> ${bar.open.toFixed(2)}</span>`,
+            sep,
+            `<span style="color:#666">H</span><span style="color:${c}"> ${bar.high.toFixed(2)}</span>`,
+            sep,
+            `<span style="color:#666">L</span><span style="color:${c}"> ${bar.low.toFixed(2)}</span>`,
+            sep,
+            `<span style="color:#666">C</span><span style="color:${c}"> ${bar.close.toFixed(2)}</span>`,
+          ].join('');
+        } else if (!param.time) {
+          legendEl.innerHTML = '';
+        }
+      }
+
+      // ── Measure tooltip ──
+      if (!_measureMode || !param.point || !param.time) {
+        if (!_measureLocked && _measureTip) _measureTip.style.display = 'none';
+        return;
+      }
+      const price = candleSeries.coordinateToPrice(param.point.y);
+      if (price == null) return;
+
+      if (_measureAnchor && !_measureLocked) {
+        const diff = price - _measureAnchor.price;
+        const pct  = (diff / _measureAnchor.price) * 100;
+        const fmtTs = ts => new Date(ts * 1000).toISOString().slice(0, 10);
+        const aDate = new Date(_measureAnchor.time * 1000);
+        const cDate = new Date(param.time * 1000);
+        const days  = Math.abs(Math.round((cDate - aDate) / 86400000));
+        const col   = diff >= 0 ? '#00e676' : '#ff4081';
+        _measureTip.innerHTML = [
+          `<div style="color:rgba(255,255,255,.32);font-size:.64rem;margin-bottom:.25rem">${fmtTs(_measureAnchor.time)} → ${fmtTs(param.time)}</div>`,
+          `<div>From <span style="color:#ffc107;font-weight:600">$${_measureAnchor.price.toFixed(2)}</span> → <span style="color:#00d4ff;font-weight:600">$${price.toFixed(2)}</span></div>`,
+          `<div style="font-size:.82rem;font-weight:700;color:${col};margin-top:.2rem">${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% <span style="font-weight:400;color:rgba(255,255,255,.45);font-size:.7rem">(${diff >= 0 ? '+' : ''}$${Math.abs(diff).toFixed(2)} · ${days}d)</span></div>`,
+          `<div style="font-size:.62rem;color:rgba(255,255,255,.25);margin-top:.3rem">Click to lock · ESC to clear</div>`,
+        ].join('');
+        const lx = param.point.x + 15;
+        const ly = param.point.y - 10;
+        _measureTip.style.left = (lx + 185 > host.clientWidth ? lx - 200 : lx) + 'px';
+        _measureTip.style.top  = Math.max(0, Math.min(ly, host.clientHeight - 110)) + 'px';
+        _measureTip.style.display = 'block';
+      }
+    });
+
+    lwChart.subscribeClick(function(param) {
+      if (!_measureMode || !param.point) return;
+      const price = candleSeries.coordinateToPrice(param.point.y);
+      if (price == null) return;
+
+      if (!_measureAnchor) {
+        _measureAnchor = { price, time: param.time };
+        _measureLocked = false;
+        if (_measureTip) {
+          const fmtTs = ts => new Date(ts * 1000).toISOString().slice(0, 10);
+          _measureTip.innerHTML = [
+            `<div style="color:rgba(255,255,255,.32);font-size:.64rem;margin-bottom:.2rem">Anchor set — move cursor to measure</div>`,
+            `<div style="color:#ffc107;font-weight:600">$${price.toFixed(2)}</div>`,
+            `<div style="color:rgba(255,255,255,.28);font-size:.64rem">${fmtTs(param.time)}</div>`,
+          ].join('');
+          _measureTip.style.left = (param.point.x + 15) + 'px';
+          _measureTip.style.top  = Math.max(0, param.point.y - 10) + 'px';
+          _measureTip.style.display = 'block';
+        }
+      } else if (!_measureLocked) {
+        _measureLocked = true;
+        if (_measureTip) _measureTip.style.borderColor = 'rgba(0,212,255,.7)';
+      } else {
+        _measureAnchor = null;
+        _measureLocked = false;
+        if (_measureTip) {
+          _measureTip.style.display = 'none';
+          _measureTip.style.borderColor = 'rgba(0,212,255,.4)';
+        }
+      }
+    });
+
+    // ── Lines legend below chart ─────────────────────────────────────────
+    const infoEl = document.getElementById('chart-lines-info');
+    const legend = [];
+    if (data.mrh_price)  legend.push(`<span style="color:#00e676">▬ MRH $${data.mrh_price.toFixed(2)}</span>`);
+    if (data.avg_price)  legend.push(`<span style="color:#00e5ff">▬ Avg entry $${data.avg_price.toFixed(2)}</span>`);
+    const dropLines = (data.lines || []).filter(l => l.label && l.label.startsWith('-'));
+    dropLines.forEach(l => legend.push(`<span style="color:${l.color}">– ${l.label} $${l.price.toFixed(2)}</span>`));
+    const profitLines = (data.lines || []).filter(l => l.label && l.label.startsWith('+'));
+    profitLines.forEach(l => legend.push(`<span style="color:rgba(0,229,255,0.7)">· ${l.label} $${l.price.toFixed(2)}</span>`));
+    infoEl.innerHTML = legend.join('<span style="color:#2d3748;margin:0 6px">|</span>');
+  }
+
+  function _hidePopup() {
+    document.getElementById('chart-popup').classList.remove('visible');
+    activeSymbol = null;
+    if (lwChart) { try { lwChart.remove(); } catch(e) {} lwChart = null; }
+    // Reset measure tool
+    _measureMode = false;
+    _measureAnchor = null;
+    _measureLocked = false;
+    if (_measureTip) _measureTip.style.display = 'none';
+    const btn = document.getElementById('screener-measure-btn');
+    if (btn) { btn.style.background = ''; btn.style.borderColor = ''; btn.style.color = ''; }
+  }
+
+  // Escape key — if measure active, clear it first; second Escape closes popup
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (_measureMode || _measureAnchor) {
+        _measureMode = false; _measureAnchor = null; _measureLocked = false;
+        if (_measureTip) _measureTip.style.display = 'none';
+        const btn = document.getElementById('screener-measure-btn');
+        if (btn) { btn.style.background = ''; btn.style.borderColor = ''; btn.style.color = ''; }
+        const host = document.getElementById('tv-chart-host');
+        if (host) host.style.cursor = '';
+        return;
+      }
+      pinned = false; _hidePopup();
+    }
+    if (e.key === 'm' || e.key === 'M') { if (lwChart) toggleScreenerMeasure(); }
+  });
+
+  // Spin animation for loader
+  const style = document.createElement('style');
+  style.textContent = '@keyframes spin { to { transform: rotate(360deg); } }';
+  document.head.appendChild(style);
+})();
+</script>
+{% endblock %}

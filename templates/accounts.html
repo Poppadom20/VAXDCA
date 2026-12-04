@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Accounts — VAX DCA{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h5 class="mb-0 fw-bold">Investment Accounts</h5>
+    <small class="text-muted">GBP/USD: {{ "%.4f"|format(fx_rate) }}</small>
+  </div>
+</div>
+
+<div class="row g-4">
+{% for acc in accounts %}
+{% set color = acc.color %}
+<div class="col-md-6">
+  <div class="card" style="border-color:rgba(var(--neon-{{ color }}-rgb,0,229,255),.35) !important;
+       box-shadow:0 0 32px rgba(var(--neon-{{ color }}-rgb,0,229,255),.1)">
+    <div class="card-header">
+      <span class="fw-bold glow-{{ color }}">
+        <i class="bi bi-briefcase-fill me-2"></i>{{ acc.name }}
+      </span>
+    </div>
+    <div class="card-body">
+      <div class="row g-3 mb-3">
+        <div class="col-6">
+          <div class="text-muted small">Total Fund</div>
+          <div class="fw-bold glow-{{ color }}" style="font-size:1.4rem">£{{ "{:,.0f}".format(acc.total_fund_gbp) }}</div>
+        </div>
+        <div class="col-6">
+          <div class="text-muted small">Per Position</div>
+          <div class="fw-bold" style="font-size:1.1rem">£{{ "{:,.0f}".format(acc.total_fund_gbp / acc.num_positions) }}</div>
+        </div>
+        <div class="col-6">
+          <div class="text-muted small">Slots</div>
+          <div class="fw-bold">{{ acc.num_positions }}</div>
+        </div>
+        <div class="col-6">
+          <div class="text-muted small">USD equivalent</div>
+          <div class="fw-bold text-muted">${{ "{:,.0f}".format(acc.total_fund_gbp * fx_rate) }}</div>
+        </div>
+      </div>
+      {% if acc.notes %}
+      <div class="text-muted small mb-3">{{ acc.notes }}</div>
+      {% endif %}
+
+      <form method="post" action="/accounts/{{ acc.id }}/update">
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small text-muted">Total Fund (GBP)</label>
+            <input type="number" name="total_fund_gbp"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   value="{{ acc.total_fund_gbp }}" step="100" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted">No. of Positions</label>
+            <input type="number" name="num_positions"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   value="{{ acc.num_positions }}" min="1" max="20" required>
+          </div>
+          <div class="col-12">
+            <label class="form-label small text-muted">Notes</label>
+            <input type="text" name="notes"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   value="{{ acc.notes or '' }}" placeholder="Optional description">
+          </div>
+          <div class="col-12">
+            <button type="submit" class="btn btn-sm btn-vax w-100">
+              <i class="bi bi-check-lg me-1"></i>Save Changes
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endfor %}
+</div>
+
+{% endblock %}

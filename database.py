@@ -1,0 +1,363 @@
+import os
+import sqlite3
+import json
+from datetime import datetime
+from pathlib import Path
+
+# VAX_DB_PATH env var lets Railway (or any host) point to a persistent volume.
+# Falls back to the local vax.db in the project directory.
+DB_PATH = Path(os.environ.get("VAX_DB_PATH", Path(__file__).parent / "vax.db"))
+
+
+def get_conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+
+def _migrate(conn):
+    """Add columns introduced after initial schema without dropping existing data."""
+    new_cols = [
+        ("watchlist", "manually_added",    "INTEGER DEFAULT 0"),
+        ("stocks", "description",          "TEXT"),
+        ("stocks", "industry",             "TEXT"),
+        ("stocks", "website",              "TEXT"),
+        ("stocks", "employees",            "INTEGER"),
+        ("stocks", "analyst_consensus",    "TEXT"),
+        ("stocks", "analyst_mean_score",   "REAL"),
+        ("stocks", "analyst_count",        "INTEGER"),
+        ("stocks", "analyst_target_mean",  "REAL"),
+        ("stocks", "analyst_target_high",  "REAL"),
+        ("stocks", "analyst_target_low",   "REAL"),
+        ("stocks", "analyst_strong_buy",   "INTEGER"),
+        ("stocks", "analyst_buy",          "INTEGER"),
+        ("stocks", "analyst_hold",         "INTEGER"),
+        ("stocks", "analyst_sell",         "INTEGER"),
+        ("stocks", "analyst_strong_sell",  "INTEGER"),
+        ("stocks", "first_trade_year",      "INTEGER"),
+    ]
+    for table, col, col_type in new_cols:
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}")
+        except Exception:
+            pass  # column already exists
+
+
+def init_db():
+    with get_conn() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS accounts (
+            id   INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT UNIQUE NOT NULL,
+            total_fund_gbp REAL NOT NULL,
+            num_positions  INTEGER NOT NULL DEFAULT 4,
+            color TEXT NOT NULL DEFAULT 'cyan',
+            notes TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS stocks (
+            symbol TEXT PRIMARY KEY,
+            name TEXT,
+            sector TEXT,
+            market_cap_usd REAL,
+            last_fundamental_check TEXT,
+            roe REAL,
+            roi REAL,
+            roa REAL,
+            eps_growth_ttm REAL,
+            eps_next_yr_pct REAL,
+            eps_5yr_pct REAL,
+            peg_ratio REAL,
+            debt_equity REAL,
+            institutional_pct REAL,
+            fundamental_pass INTEGER DEFAULT 0,
+            fail_reasons TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS watchlist (
+            symbol TEXT PRIMARY KEY,
+            name TEXT,
+            calculator_pct INTEGER,
+            trough_confidence TEXT,
+            num_troughs_found INTEGER,
+            avg_historical_drop REAL,
+            mrh_price REAL,
+            mrh_date TEXT,
+            current_price REAL,
+            current_drop_pct REAL,
+            signal_status TEXT DEFAULT 'no_mrh',
+            last_price_check TEXT,
+            added_at TEXT DEFAULT (datetime('now')),
+            invested INTEGER DEFAULT 0,
+            manually_added INTEGER DEFAULT 0,
+            notes TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS positions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol TEXT NOT NULL,
+            account_id INTEGER NOT NULL DEFAULT 1,
+            entry_level REAL NOT NULL,
+            entry_price_usd REAL NOT NULL,
+            shares_bought REAL NOT NULL,
+            amount_gbp REAL NOT NULL,
+            amount_usd REAL NOT NULL,
+            fx_rate REAL NOT NULL,
+            entry_date TEXT NOT NULL,
+            notes TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol TEXT NOT NULL,
+            alert_type TEXT NOT NULL,
+            message TEXT,
+            sent_at TEXT DEFAULT (datetime('now')),
+            email_sent INTEGER DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        );
+        """)
+        conn.commit()
+
+    # Migrate existing positions table if account_id column is missing
+    with get_conn() as conn:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(positions)").fetchall()]
+        if "account_id" not in cols:
+            conn.execute("ALTER TABLE positions ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
+            conn.commit()
+
+    # Migrate stocks table with new company/analyst columns
+    with get_conn() as conn:
+        _migrate(conn)
+        conn.commit()
+
+    # Seed default accounts if none exist
+    with get_conn() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+        if count == 0:
+            conn.executemany(
+                "INSERT INTO accounts (name, total_fund_gbp, num_positions, color, notes) VALUES (?,?,?,?,?)",
+                [
+                    ("SIPP",    85000.0, 4, "cyan",   "Self-Invested Personal Pension"),
+                    ("Private", 5000.0,  4, "orange", "Private cash account"),
+                ]
+            )
+            conn.commit()
+
+
+# --- Accounts ---
+
+def get_accounts():
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM accounts ORDER BY id").fetchall()]
+
+
+def get_account(account_id: int):
+    with get_conn() as conn:
+        r = conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+        return dict(r) if r else None
+
+
+def upsert_account(account_id: int, data: dict):
+    keys = ["name", "total_fund_gbp", "num_positions", "color", "notes"]
+    with get_conn() as conn:
+        updates = {k: data[k] for k in keys if k in data}
+        if updates:
+            set_clause = ", ".join(f"{k}=:{k}" for k in updates)
+            conn.execute(f"UPDATE accounts SET {set_clause} WHERE id=:id",
+                         {"id": account_id, **updates})
+            conn.commit()
+
+
+# --- Stocks ---
+
+def upsert_stock(symbol, data: dict):
+    keys = ["name", "sector", "industry", "description", "website", "employees",
+            "market_cap_usd", "last_fundamental_check",
+            "roe", "roi", "roa", "eps_growth_ttm", "eps_next_yr_pct", "eps_5yr_pct",
+            "peg_ratio", "debt_equity", "institutional_pct", "fundamental_pass", "fail_reasons",
+            "analyst_consensus", "analyst_mean_score", "analyst_count",
+            "analyst_target_mean", "analyst_target_high", "analyst_target_low",
+            "analyst_strong_buy", "analyst_buy", "analyst_hold",
+            "analyst_sell", "analyst_strong_sell",
+            "first_trade_year"]
+    with get_conn() as conn:
+        conn.execute(f"""
+            INSERT INTO stocks (symbol, {', '.join(keys)})
+            VALUES (:{', :'.join(['symbol'] + keys)})
+            ON CONFLICT(symbol) DO UPDATE SET
+            {', '.join(f'{k}=excluded.{k}' for k in keys)}
+        """, {"symbol": symbol, **{k: data.get(k) for k in keys}})
+        conn.commit()
+
+
+def get_passing_stocks():
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM stocks WHERE fundamental_pass=1 ORDER BY symbol"
+        ).fetchall()]
+
+
+def get_all_stocks():
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM stocks ORDER BY fundamental_pass DESC, symbol"
+        ).fetchall()]
+
+
+def get_stock(symbol):
+    with get_conn() as conn:
+        r = conn.execute("SELECT * FROM stocks WHERE symbol=?", (symbol,)).fetchone()
+        return dict(r) if r else None
+
+
+# --- Watchlist ---
+
+def upsert_watchlist(symbol, data: dict):
+    keys = ["name", "calculator_pct", "trough_confidence", "num_troughs_found",
+            "avg_historical_drop", "mrh_price", "mrh_date", "current_price",
+            "current_drop_pct", "signal_status", "last_price_check", "invested",
+            "manually_added", "notes"]
+    with get_conn() as conn:
+        existing = conn.execute("SELECT symbol FROM watchlist WHERE symbol=?", (symbol,)).fetchone()
+        if existing:
+            updates = {k: data[k] for k in keys if k in data}
+            if updates:
+                set_clause = ", ".join(f"{k}=:{k}" for k in updates)
+                conn.execute(f"UPDATE watchlist SET {set_clause} WHERE symbol=:symbol",
+                             {"symbol": symbol, **updates})
+        else:
+            insert_data = {"symbol": symbol}
+            insert_data.update({k: data.get(k) for k in keys})
+            cols = ["symbol"] + [k for k in keys if k in data or data.get(k) is not None]
+            conn.execute(
+                f"INSERT INTO watchlist ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)})",
+                {c: insert_data.get(c) for c in cols}
+            )
+        conn.commit()
+
+
+def get_watchlist():
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM watchlist ORDER BY signal_status DESC, symbol"
+        ).fetchall()]
+
+
+def get_watchlist_item(symbol):
+    with get_conn() as conn:
+        r = conn.execute("SELECT * FROM watchlist WHERE symbol=?", (symbol,)).fetchone()
+        return dict(r) if r else None
+
+
+def remove_from_watchlist(symbol):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM watchlist WHERE symbol=?", (symbol,))
+        conn.commit()
+
+
+# --- Positions ---
+
+def add_position(symbol, entry_level, entry_price_usd, shares_bought,
+                 amount_gbp, amount_usd, fx_rate, entry_date, notes="", account_id=1):
+    with get_conn() as conn:
+        conn.execute("""
+            INSERT INTO positions
+            (symbol, account_id, entry_level, entry_price_usd, shares_bought,
+             amount_gbp, amount_usd, fx_rate, entry_date, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (symbol, account_id, entry_level, entry_price_usd, shares_bought,
+              amount_gbp, amount_usd, fx_rate, entry_date, notes))
+        conn.execute("UPDATE watchlist SET invested=1 WHERE symbol=?", (symbol,))
+        conn.commit()
+
+
+def get_positions(symbol=None, account_id=None):
+    with get_conn() as conn:
+        if symbol and account_id:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM positions WHERE symbol=? AND account_id=? ORDER BY entry_level",
+                (symbol, account_id)
+            ).fetchall()]
+        if symbol:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM positions WHERE symbol=? ORDER BY account_id, entry_level", (symbol,)
+            ).fetchall()]
+        if account_id:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM positions WHERE account_id=? ORDER BY symbol, entry_level", (account_id,)
+            ).fetchall()]
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM positions ORDER BY symbol, account_id, entry_level"
+        ).fetchall()]
+
+
+def delete_position(position_id: int, symbol: str = None):
+    with get_conn() as conn:
+        if symbol:
+            conn.execute("DELETE FROM positions WHERE id=? AND symbol=?",
+                         (position_id, symbol.upper()))
+        else:
+            conn.execute("DELETE FROM positions WHERE id=?", (position_id,))
+        conn.commit()
+
+
+def get_invested_symbols(account_id=None):
+    with get_conn() as conn:
+        if account_id:
+            rows = conn.execute(
+                "SELECT DISTINCT symbol FROM positions WHERE account_id=?", (account_id,)
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT DISTINCT symbol FROM positions").fetchall()
+        return [r[0] for r in rows]
+
+
+# --- Alerts ---
+
+def alert_already_sent(symbol, alert_type, hours_window=24):
+    with get_conn() as conn:
+        r = conn.execute("""
+            SELECT id FROM alerts
+            WHERE symbol=? AND alert_type=?
+            AND sent_at > datetime('now', ? || ' hours')
+        """, (symbol, alert_type, f"-{hours_window}")).fetchone()
+        return r is not None
+
+
+def log_alert(symbol, alert_type, message, email_sent=False):
+    with get_conn() as conn:
+        conn.execute("""
+            INSERT INTO alerts (symbol, alert_type, message, email_sent)
+            VALUES (?, ?, ?, ?)
+        """, (symbol, alert_type, message, 1 if email_sent else 0))
+        conn.commit()
+
+
+def get_recent_alerts(limit=50):
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM alerts ORDER BY sent_at DESC LIMIT ?", (limit,)
+        ).fetchall()]
+
+
+# --- Settings ---
+
+def get_setting(key, default=None):
+    with get_conn() as conn:
+        r = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return r[0] if r else default
+
+
+def set_setting(key, value):
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, str(value))
+        )
+        conn.commit()

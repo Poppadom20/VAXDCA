@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}VAX DCA Screener{% endblock %}</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="/static/manifest.json">
+  <meta name="theme-color" content="#080c14">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <!-- iOS home screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="VAX DCA">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/static/css/style.css" rel="stylesheet">
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark border-bottom">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-bold text-vax" href="/">
+      <i class="bi bi-graph-up-arrow"></i> VAX DCA
+    </a>
+    <div class="navbar-nav flex-row gap-3 ms-3">
+      <a class="nav-link {% if request.url.path == '/' %}active{% endif %}" href="/">Dashboard</a>
+      <a class="nav-link {% if '/screener' in request.url.path %}active{% endif %}" href="/screener">Screener</a>
+      <a class="nav-link {% if '/watchlist' in request.url.path %}active{% endif %}" href="/watchlist">Watchlist</a>
+      <a class="nav-link {% if '/accounts' in request.url.path %}active{% endif %}" href="/accounts">Accounts</a>
+    </div>
+    <div class="ms-auto d-flex gap-2 align-items-center">
+      <span class="text-muted small" id="fx-display">Loading FX…</span>
+      <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices', event)" title="Rescan prices &amp; MRH for all watchlist symbols">
+        <i class="bi bi-arrow-repeat"></i> Prices
+      </button>
+      <button class="btn btn-sm btn-outline-info" onclick="scanWatchlistFundamentals(event)" title="Refresh fundamentals for watchlist symbols only (~1 min)">
+        <i class="bi bi-database-check"></i> ⚙ Fundamentals
+      </button>
+      <button class="btn btn-sm btn-outline-warning" onclick="confirmFundamentalScan(event)" title="Full NYSE/NASDAQ fundamental scan — takes several hours">
+        <i class="bi bi-database-gear"></i> Full Screener
+      </button>
+    </div>
+  </div>
+</nav>
+
+<div class="container-fluid px-4 py-3">
+  {% block content %}{% endblock %}
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  // ── Scan banner ────────────────────────────────────────────────
+  let _scanPollTimer = null;
+
+  function _showScanBanner(total) {
+    let el = document.getElementById('scan-banner');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'scan-banner';
+      el.style.cssText = [
+        'position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%)',
+        'background:rgba(10,14,26,.95);border:1px solid rgba(0,212,255,.35)',
+        'border-radius:12px;padding:.65rem 1.2rem;z-index:9999',
+        'display:flex;align-items:center;gap:.9rem',
+        'box-shadow:0 0 24px rgba(0,212,255,.15);min-width:280px'
+      ].join(';');
+      document.body.appendChild(el);
+    }
+    el.innerHTML = `
+      <span class="spinner-border spinner-border-sm text-info" style="flex-shrink:0"></span>
+      <div style="flex:1">
+        <div style="font-size:.78rem;font-weight:600;color:#00d4ff" id="scan-banner-label">
+          Scanning 0 / ${total} symbols…
+        </div>
+        <div style="background:rgba(255,255,255,.08);border-radius:4px;height:4px;margin-top:.35rem;overflow:hidden">
+          <div id="scan-banner-bar" style="height:100%;width:0;background:linear-gradient(90deg,#00d4ff,#00ff88);transition:width .4s ease;border-radius:4px"></div>
+        </div>
+      </div>`;
+    return el;
+  }
+
+  function _updateScanBanner(updated, total) {
+    const lbl = document.getElementById('scan-banner-label');
+    const bar = document.getElementById('scan-banner-bar');
+    if (lbl) lbl.textContent = `Scanning ${updated} / ${total} symbols…`;
+    if (bar) bar.style.width = `${Math.round(updated / total * 100)}%`;
+  }
+
+  function _hideScanBanner() {
+    const el = document.getElementById('scan-banner');
+    if (el) el.remove();
+  }
+
+  async function triggerScan(type, e) {
+    const btn = e?.currentTarget;
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>'; }
+    if (_scanPollTimer) clearInterval(_scanPollTimer);
+    try {
+      const since = new Date().toISOString().slice(0, 19);  // UTC truncated to seconds
+      const res = await fetch(`/scan/${type}`, {method: 'POST'});
+      const data = await res.json();
+      const total = data.total || 1;
+      _showScanBanner(total);
+
+      _scanPollTimer = setInterval(async () => {
+        try {
+          const r = await fetch(`/api/scan-progress?since=${encodeURIComponent(since)}`);
+          const p = await r.json();
+          _updateScanBanner(p.updated, p.total || total);
+          if (p.done) {
+            clearInterval(_scanPollTimer);
+            _scanPollTimer = null;
+            _hideScanBanner();
+            location.reload();
+          }
+        } catch(_) {}
+      }, 4000);
+    } catch(e) {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-arrow-repeat"></i>'; }
+      _hideScanBanner();
+    }
+  }
+
+  async function scanWatchlistFundamentals(e) {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Scanning…';
+    if (_scanPollTimer) clearInterval(_scanPollTimer);
+    try {
+      const since = new Date().toISOString().slice(0, 19);
+      await fetch('/scan/watchlist-fundamentals', {method: 'POST'});
+      const total = document.querySelectorAll('[data-symbol]').length || 57;
+
+      let el = document.getElementById('scan-banner');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'scan-banner';
+        el.style.cssText = [
+          'position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%)',
+          'background:rgba(10,14,26,.95);border:1px solid rgba(255,193,7,.35)',
+          'border-radius:12px;padding:.65rem 1.2rem;z-index:9999',
+          'display:flex;align-items:center;gap:.9rem',
+          'box-shadow:0 0 24px rgba(255,193,7,.12);min-width:320px'
+        ].join(';');
+        document.body.appendChild(el);
+      }
+      el.innerHTML = `
+        <span class="spinner-border spinner-border-sm" style="color:#ffc107;flex-shrink:0"></span>
+        <div style="flex:1">
+          <div style="font-size:.78rem;font-weight:600;color:#ffc107" id="scan-banner-label">Watchlist fundamentals refreshing… 0 / ${total}</div>
+          <div style="background:rgba(255,255,255,.08);border-radius:4px;height:4px;margin-top:.35rem;overflow:hidden">
+            <div id="scan-banner-bar" style="height:100%;width:0;background:linear-gradient(90deg,#ffc107,#ff9800);transition:width .4s ease;border-radius:4px"></div>
+          </div>
+        </div>
+        <button onclick="document.getElementById('scan-banner').remove()" style="background:none;border:none;color:rgba(255,255,255,.3);font-size:1rem;cursor:pointer;padding:0 0 0 .5rem">✕</button>`;
+
+      _scanPollTimer = setInterval(async () => {
+        try {
+          const r = await fetch(`/api/scan-progress?since=${encodeURIComponent(since)}`);
+          const p = await r.json();
+          const lbl = document.getElementById('scan-banner-label');
+          const bar = document.getElementById('scan-banner-bar');
+          if (lbl) lbl.textContent = `Watchlist fundamentals refreshing… ${p.updated} / ${p.total || total}`;
+          if (bar) bar.style.width = `${Math.round((p.updated / (p.total || total)) * 100)}%`;
+          if (p.done) {
+            clearInterval(_scanPollTimer);
+            _scanPollTimer = null;
+            _hideScanBanner();
+            location.reload();
+          }
+        } catch(_) {}
+      }, 4000);
+
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-database-check"></i> ⚙ Fundamentals';
+    } catch(_) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-database-check"></i> ⚙ Fundamentals';
+      _hideScanBanner();
+    }
+  }
+
+  function confirmFundamentalScan(e) {
+    const btn = e.currentTarget;
+    // Show inline confirmation on the button itself
+    if (btn.dataset.confirm !== 'yes') {
+      btn.dataset.confirm = 'yes';
+      btn.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i> Takes hours — confirm?';
+      btn.classList.replace('btn-outline-warning', 'btn-warning');
+      setTimeout(() => {
+        btn.dataset.confirm = '';
+        btn.innerHTML = '<i class="bi bi-database-gear"></i> Full Screener';
+        btn.classList.replace('btn-warning', 'btn-outline-warning');
+      }, 4000);
+      return;
+    }
+    // Confirmed — fire it
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Running…';
+    fetch('/scan/fundamentals', {method: 'POST'}).then(() => {
+      // Show a persistent info banner — no polling needed, this runs for hours
+      let el = document.getElementById('scan-banner');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'scan-banner';
+        el.style.cssText = [
+          'position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%)',
+          'background:rgba(10,14,26,.95);border:1px solid rgba(255,193,7,.35)',
+          'border-radius:12px;padding:.65rem 1.2rem;z-index:9999',
+          'display:flex;align-items:center;gap:.9rem',
+          'box-shadow:0 0 24px rgba(255,193,7,.12);min-width:320px'
+        ].join(';');
+        document.body.appendChild(el);
+      }
+      el.innerHTML = `
+        <span class="spinner-border spinner-border-sm" style="color:#ffc107;flex-shrink:0"></span>
+        <div style="flex:1">
+          <div style="font-size:.78rem;font-weight:600;color:#ffc107">Full screener running in background</div>
+          <div style="font-size:.68rem;color:rgba(255,255,255,.4);margin-top:.2rem">Scanning NYSE + NASDAQ + AMEX — this takes several hours. You can keep using the app.</div>
+        </div>
+        <button onclick="document.getElementById('scan-banner').remove()" style="background:none;border:none;color:rgba(255,255,255,.3);font-size:1rem;cursor:pointer;padding:0 0 0 .5rem">✕</button>`;
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-database-gear"></i> Full Screener';
+      btn.classList.replace('btn-warning', 'btn-outline-warning');
+    }).catch(() => {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-database-gear"></i> Full Screener';
+    });
+  }
+
+  async function triggerStockScan(symbol) {
+    const btn = event?.currentTarget;
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>'; }
+    await fetch(`/scan/stock/${symbol}`, {method: 'POST'});
+    setTimeout(() => location.reload(), 4000);
+  }
+
+  // Load FX rate
+  fetch('/api/status').then(r => r.json()).then(d => {
+    document.getElementById('fx-display').textContent =
+      `GBP/USD: ${d.fx_gbp_usd?.toFixed(4) ?? '—'}`;
+  }).catch(() => {});
+</script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

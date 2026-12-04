@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — VAX DCA{% endblock %}
+{% block content %}
+
+<style>
+.pos-card {
+  background: rgba(255,255,255,.025);
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 14px;
+  padding: 1.1rem 1.25rem;
+  transition: border-color .2s;
+}
+.pos-card:hover { border-color: rgba(0,212,255,.25); }
+
+.exit-chip {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 0.65rem; font-weight: 700;
+  padding: 2px 7px; border-radius: 50px;
+  background: rgba(255,255,255,.04);
+  border: 1px solid rgba(255,255,255,.1);
+  color: rgba(255,255,255,.35);
+  white-space: nowrap;
+}
+.exit-chip.hit {
+  background: rgba(0,255,136,.1);
+  border-color: rgba(0,255,136,.4);
+  color: #00ff88;
+}
+
+.sig-row {
+  display: flex; align-items: center; gap: .75rem;
+  padding: .55rem 0;
+  border-bottom: 1px solid rgba(255,255,255,.05);
+}
+.sig-row:last-child { border-bottom: none; }
+
+.g-label {
+  font-size: .6rem; font-weight: 700; letter-spacing: .1em;
+  text-transform: uppercase; color: rgba(255,255,255,.3);
+  display: block; margin-bottom: .2rem;
+}
+</style>
+
+{# ── Summary bar ──────────────────────────────────────────────────────── #}
+<div class="d-flex flex-wrap gap-3 align-items-center mb-4">
+  <div>
+    <span class="g-label">Open Positions</span>
+    <span class="fs-4 fw-bold neon-cyan" style="color:#00d4ff;text-shadow:0 0 14px rgba(0,212,255,.5)">
+      {{ all_positions | length }}
+    </span>
+  </div>
+  <div style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+    <span class="g-label">Total Invested</span>
+    <span class="fs-4 fw-bold" style="color:#a78bfa;text-shadow:0 0 14px rgba(167,139,250,.4)">
+      {{ fmt_gbp(total_gbp_invested) }}
+    </span>
+  </div>
+  <div style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+    <span class="g-label">Signals Active</span>
+    <span class="fs-4 fw-bold" style="color:#ffc107;text-shadow:0 0 14px rgba(255,193,7,.4)">
+      {{ num_signals }}
+    </span>
+  </div>
+  <div style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+    <span class="g-label">GBP/USD</span>
+    <span class="fw-bold" style="color:rgba(255,255,255,.55)">{{ "%.4f"|format(fx_rate) }}</span>
+  </div>
+  <div class="ms-auto d-flex gap-2">
+    <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices')">
+      <i class="bi bi-arrow-repeat"></i> Refresh
+    </button>
+  </div>
+</div>
+
+<div class="row g-4">
+
+  {# ── LEFT: Live Positions ─────────────────────────────────────────────── #}
+  <div class="col-lg-7">
+    <div class="d-flex align-items-center gap-2 mb-3">
+      <i class="bi bi-briefcase-fill" style="color:#00d4ff"></i>
+      <span class="fw-bold" style="color:#00d4ff;text-shadow:0 0 10px rgba(0,212,255,.4)">Live Positions</span>
+    </div>
+
+    {% if all_positions %}
+    <div class="d-flex flex-column gap-3" id="positions-container">
+      {% for pos in all_positions %}
+      {% set avg = pos.avg_price_usd %}
+      <div class="pos-card"
+           data-sym="{{ pos.symbol }}"
+           data-avg="{{ avg or 0 }}"
+           data-gbp="{{ pos.total_gbp_invested or 0 }}"
+           data-fx="{{ fx_rate }}"
+           data-targets="{% for t in pos.exit_targets %}{{ t.price_usd }}:{{ t.label }}{% if not loop.last %},{% endif %}{% endfor %}">
+
+        {# Header row #}
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <div>
+            <a href="/position/{{ pos.symbol }}?account={{ pos.account_id }}"
+               class="text-white text-decoration-none fw-bold" style="font-size:1.05rem">
+              {{ pos.symbol }}
+            </a>
+            <span style="color:rgba(255,255,255,.35);font-size:0.78rem;margin-left:.5rem">{{ pos.name }}</span>
+            {% if pos.sector %}
+            <span style="font-size:0.62rem;color:rgba(255,255,255,.25);margin-left:.4rem">· {{ pos.sector }}</span>
+            {% endif %}
+            <span style="font-size:0.62rem;color:rgba(255,255,255,.2);margin-left:.4rem">{{ pos.account_name }}</span>
+          </div>
+          <div class="text-end">
+            <div class="fw-bold pos-price" style="font-size:1.15rem;color:#00d4ff" data-sym="{{ pos.symbol }}">
+              {{ fmt_usd(pos.cached_price) if pos.cached_price else '…' }}
+            </div>
+            <div class="pos-pl fw-bold" style="font-size:0.85rem" data-sym="{{ pos.symbol }}">—</div>
+          </div>
+        </div>
+
+        {# Stats row #}
+        <div class="d-flex flex-wrap gap-3 mb-2" style="font-size:0.78rem">
+          <div>
+            <span class="g-label">Shares</span>
+            <span style="color:rgba(255,255,255,.7)">{{ pos.total_shares }}</span>
+          </div>
+          <div>
+            <span class="g-label">Avg Entry</span>
+            <span style="color:rgba(255,255,255,.7)">{{ fmt_usd(avg) }}</span>
+          </div>
+          <div>
+            <span class="g-label">Invested</span>
+            <span style="color:rgba(255,255,255,.7)">{{ fmt_gbp(pos.total_gbp_invested) }}</span>
+          </div>
+          <div>
+            <span class="g-label">Entries</span>
+            <span style="color:rgba(255,255,255,.7)">{{ pos.num_entries_filled }} filled</span>
+          </div>
+        </div>
+
+        {# Exit target chips #}
+        <div class="d-flex flex-wrap gap-1 pos-targets" data-sym="{{ pos.symbol }}">
+          {% for t in pos.exit_targets %}
+          <span class="exit-chip" data-price="{{ t.price_usd }}" data-label="{{ t.label }}">
+            {{ t.label }} {{ fmt_usd(t.price_usd) }}
+          </span>
+          {% endfor %}
+        </div>
+
+      </div>
+      {% endfor %}
+    </div>
+
+    {% else %}
+    <div class="pos-card text-center py-5">
+      <i class="bi bi-briefcase fs-2 d-block mb-2" style="color:rgba(255,255,255,.12)"></i>
+      <div style="color:rgba(255,255,255,.3);font-size:.85rem">No positions logged yet.</div>
+      <div style="color:rgba(255,255,255,.18);font-size:.75rem;margin-top:.3rem">
+        Log entries on a stock's position page to see them here.
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  {# ── RIGHT: Signals ──────────────────────────────────────────────────── #}
+  <div class="col-lg-5">
+    <div class="d-flex align-items-center gap-2 mb-3">
+      <i class="bi bi-lightning-charge-fill" style="color:#ffc107"></i>
+      <span class="fw-bold" style="color:#ffc107;text-shadow:0 0 10px rgba(255,193,7,.4)">Signals</span>
+      <span style="font-size:0.7rem;color:rgba(255,255,255,.25);margin-left:.25rem">ready &amp; approaching</span>
+      <a href="/screener" class="ms-auto btn btn-sm btn-outline-secondary py-0" style="font-size:.7rem">
+        Full screener →
+      </a>
+    </div>
+
+    {% if signals %}
+    <div style="background:rgba(255,255,255,.018);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:.75rem 1rem">
+      {% for w in signals %}
+      {% set status = w.signal_status %}
+      <div class="sig-row">
+        <div style="flex:0 0 60px">
+          <a href="/position/{{ w.symbol }}" class="text-white text-decoration-none fw-bold">{{ w.symbol }}</a>
+          <div style="font-size:.62rem;color:rgba(255,255,255,.3)">
+            {% if status == 'ready' %}<span class="badge badge-ready" style="font-size:.58rem">READY</span>
+            {% elif status == 'approaching' %}<span class="badge badge-approaching" style="font-size:.58rem">NEAR</span>
+            {% else %}<span class="badge badge-entry" style="font-size:.58rem">ZONE</span>{% endif %}
+          </div>
+        </div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:.72rem;color:rgba(255,255,255,.45);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+            {{ w.name or '' }}
+          </div>
+          <div style="font-size:.68rem;color:rgba(255,255,255,.25)">{{ w.sector or '' }}</div>
+        </div>
+        <div class="text-end" style="flex:0 0 auto;font-size:.78rem">
+          <div class="fw-bold {{ 'neon-green' if status == 'ready' else 'neon-amber' if status == 'approaching' else '' }}"
+               style="{{ 'color:#ffc107' if status == 'approaching' else '' }}">
+            {% if w.current_drop_pct is not none %}-{{ "%.1f"|format(w.current_drop_pct*100) }}%{% else %}—{% endif %}
+          </div>
+          <div style="color:rgba(255,255,255,.25);font-size:.65rem">
+            {{ w.calculator_pct or '?' }}% calc
+          </div>
+        </div>
+        <div style="flex:0 0 auto">
+          <a href="/position/{{ w.symbol }}" class="btn btn-sm py-0 px-2"
+             style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);font-size:.7rem;color:rgba(255,255,255,.5)">
+            →
+          </a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div style="background:rgba(255,255,255,.018);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:2rem;text-align:center">
+      <i class="bi bi-clock" style="font-size:1.5rem;color:rgba(255,255,255,.12);display:block;margin-bottom:.5rem"></i>
+      <div style="color:rgba(255,255,255,.25);font-size:.82rem">No stocks approaching signal thresholds yet.</div>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  'use strict';
+
+  // Collect all symbols across positions + signals
+  const posCards = document.querySelectorAll('.pos-card[data-sym]');
+  const symbols = [...new Set([...posCards].map(c => c.dataset.sym))];
+  if (!symbols.length) return;
+
+  async function refresh() {
+    let data;
+    try {
+      const r = await fetch('/api/prices?symbols=' + encodeURIComponent(symbols.join(',')));
+      data = await r.json();
+    } catch (e) { return; }
+
+    posCards.forEach(card => {
+      const sym = card.dataset.sym;
+      const d   = data[sym];
+      if (!d || !d.price) return;
+
+      const price   = d.price;
+      const avg     = parseFloat(card.dataset.avg);
+      const gbp     = parseFloat(card.dataset.gbp);
+      const fx      = parseFloat(card.dataset.fx);
+
+      // Update live price display
+      const priceEl = card.querySelector('.pos-price');
+      if (priceEl) {
+        const chg = d.change_pct;
+        const col = chg === null ? '#00d4ff' : chg >= 0 ? '#00ff88' : '#ff4466';
+        const arrow = chg === null ? '' : (chg >= 0 ? ' ▲' : ' ▼') + Math.abs(chg).toFixed(2) + '%';
+        priceEl.innerHTML = `<span style="color:${col}">$${price.toFixed(2)}</span><span style="font-size:.65rem;color:${col};opacity:.7">${arrow}</span>`;
+      }
+
+      // P&L
+      const plEl = card.querySelector('.pos-pl');
+      if (plEl && avg > 0) {
+        const plPct = (price - avg) / avg * 100;
+        const plGbp = gbp * (plPct / 100);
+        const col   = plPct >= 0 ? '#00ff88' : '#ff4466';
+        const sign  = plPct >= 0 ? '+' : '';
+        plEl.innerHTML = `<span style="color:${col}">${sign}${plPct.toFixed(2)}%</span> <span style="font-size:.7rem;color:${col};opacity:.8">${sign}${plGbp >= 0 ? '£' : '-£'}${Math.abs(plGbp).toFixed(0)}</span>`;
+      }
+
+      // Exit target chips
+      const tgtContainer = card.querySelector('.pos-targets');
+      if (tgtContainer) {
+        tgtContainer.querySelectorAll('.exit-chip').forEach(chip => {
+          const tprice = parseFloat(chip.dataset.price);
+          if (price >= tprice) {
+            chip.classList.add('hit');
+          } else {
+            chip.classList.remove('hit');
+          }
+        });
+      }
+    });
+  }
+
+  refresh();
+  setInterval(refresh, 30000); // every 30s
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,10 @@
+#!/bin/sh
+'''exec' "/Users/kda/Library/Application Support/Claude/scratch-workspaces/26f8a0e6-c65c-4138-a5a5-5b8294e6634c/9505d154-b390-471f-919a-30f3b2cc234a/scratch-2026-12-01-6b8d3d/vax-screener/.venv/bin/python3" "$0" "$@"
+' '''
+# -*- coding: utf-8 -*-
+import re
+import sys
+from sample import main
+if __name__ == '__main__':
+    sys.argv[0] = re.sub(r'(-script\.pyw|\.exe)?$', '', sys.argv[0])
+    sys.exit(main())

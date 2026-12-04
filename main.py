@@ -1,0 +1,829 @@
+"""VAX DCA Screener — FastAPI application."""
+import os
+import sys
+import logging
+import threading
+from collections import Counter
+from pathlib import Path
+from datetime import datetime
+from typing import Optional
+
+# Ensure the app directory is on sys.path and is the working directory
+APP_DIR = Path(__file__).parent.resolve()
+os.chdir(APP_DIR)
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+from fastapi import FastAPI, Request, Form, HTTPException, Query
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from contextlib import asynccontextmanager
+
+import database as db
+import fetcher
+import analysis
+import scheduler
+from config import CALCULATORS
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_db()
+    scheduler.start_scheduler()
+    logger.info("VAX Screener started")
+    yield
+    scheduler.stop_scheduler()
+
+
+app = FastAPI(title="VAX DCA Screener", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+templates = Jinja2Templates(directory="templates")
+
+
+def _per_stock_gbp(account: dict) -> float:
+    return account["total_fund_gbp"] / account["num_positions"]
+
+
+def _get_occupied_sectors() -> dict[str, list[str]]:
+    """Return {sector: [symbols]} for all sectors that have at least one active position."""
+    invested = db.get_invested_symbols()
+    occupied: dict[str, list[str]] = {}
+    for sym in invested:
+        stock = db.get_stock(sym)
+        sector = (stock.get("sector") if stock else None) or "Unknown"
+        occupied.setdefault(sector, []).append(sym)
+    return occupied
+
+
+def _fmt_pct(val, decimals=1):
+    if val is None:
+        return "N/A"
+    return f"{val * 100:.{decimals}f}%"
+
+
+def _fmt_usd(val):
+    if val is None:
+        return "N/A"
+    return f"${val:,.2f}"
+
+
+def _fmt_gbp(val):
+    if val is None:
+        return "N/A"
+    return f"£{val:,.2f}"
+
+
+templates.env.globals.update(
+    fmt_pct=_fmt_pct,
+    fmt_usd=_fmt_usd,
+    fmt_gbp=_fmt_gbp,
+    now=datetime.utcnow,
+)
+
+
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+
+@app.get("/", response_class=HTMLResponse)
+async def dashboard(request: Request):
+    watchlist = db.get_watchlist()
+    accounts = db.get_accounts()
+    fx = fetcher.get_gbp_usd()
+
+    # Active positions across all accounts — enriched with stock sector + exit targets
+    all_positions = []
+    invested_symbols: set[str] = set()
+    total_gbp_invested = 0.0
+    for acc in accounts:
+        for sym in db.get_invested_symbols(account_id=acc["id"]):
+            invested_symbols.add(sym)
+            pos = db.get_positions(sym, account_id=acc["id"])
+            summary = analysis.compute_position_summary(pos)
+            item = db.get_watchlist_item(sym) or {}
+            stock = db.get_stock(sym) or {}
+            total_gbp_invested += summary.get("total_gbp_invested", 0)
+            all_positions.append({
+                "symbol": sym,
+                "name": item.get("name", sym),
+                "sector": stock.get("sector"),
+                "account_name": acc["name"],
+                "account_id": acc["id"],
+                "cached_price": item.get("current_price"),
+                **summary,
+            })
+
+    # Signals: approaching/ready stocks not yet invested
+    signals = [
+        w for w in watchlist
+        if w.get("signal_status") in ("ready", "approaching", "entry_zone")
+        and w["symbol"] not in invested_symbols
+    ]
+    signals.sort(key=lambda w: (
+        0 if w.get("signal_status") == "ready" else
+        1 if w.get("signal_status") == "approaching" else 2
+    ))
+
+    return templates.TemplateResponse("dashboard.html", {
+        "request": request,
+        "all_positions": all_positions,
+        "signals": signals,
+        "accounts": accounts,
+        "fx_rate": fx,
+        "total_gbp_invested": total_gbp_invested,
+        "num_signals": len(signals),
+    })
+
+
+# ---------------------------------------------------------------------------
+# Screener (fundamental passers)
+# ---------------------------------------------------------------------------
+
+@app.get("/screener", response_class=HTMLResponse)
+async def screener(request: Request):
+    stocks = db.get_passing_stocks()
+    watchlist_items = db.get_watchlist()
+    watchlist_map = {w["symbol"]: w for w in watchlist_items}
+
+    for s in stocks:
+        w = watchlist_map.get(s["symbol"])
+        s["on_watchlist"] = w is not None
+        s["signal_status"] = w.get("signal_status", "no_mrh") if w else None
+        s["mrh_price"] = w.get("mrh_price") if w else None
+        s["current_drop_pct"] = w.get("current_drop_pct") if w else None
+        s["calculator_pct"] = w.get("calculator_pct") if w else None
+
+    # Split into ready/approaching vs the rest
+    hot = [s for s in stocks if s.get("signal_status") in ("ready", "approaching")]
+    rest = [s for s in stocks if s.get("signal_status") not in ("ready", "approaching")]
+
+    # Sort hot by how deep into the calculator they are (drop / calc_pct) — deepest first
+    def _calc_depth(s):
+        drop = s.get("current_drop_pct")
+        calc = s.get("calculator_pct") or 40
+        if drop is None:
+            return 0.0
+        return drop / (calc / 100.0)
+
+    hot.sort(key=_calc_depth, reverse=True)
+
+    # Sort by proximity to ready threshold — closest first
+    def _drop_distance(s):
+        drop = s.get("current_drop_pct")
+        calc = s.get("calculator_pct") or 40
+        ready_thresh = calc / 200.0
+        if drop is None:
+            return float("inf")
+        return ready_thresh - drop  # negative = already past it; lower = closer
+
+    rest.sort(key=_drop_distance)
+
+    occupied_sectors = _get_occupied_sectors()
+
+    return templates.TemplateResponse("screener.html", {
+        "request": request,
+        "stocks": rest,
+        "hot_stocks": hot,
+        "occupied_sectors": occupied_sectors,
+    })
+
+
+@app.get("/screener/all", response_class=HTMLResponse)
+async def screener_all(request: Request):
+    """Show all scanned stocks including those that fail."""
+    stocks = db.get_all_stocks()
+    return templates.TemplateResponse("screener.html", {
+        "request": request,
+        "stocks": stocks,
+        "show_all": True,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Watchlist
+# ---------------------------------------------------------------------------
+
+@app.get("/watchlist", response_class=HTMLResponse)
+async def watchlist_view(request: Request):
+    items = db.get_watchlist()
+    fx = fetcher.get_gbp_usd()
+
+    for item in items:
+        calc_pct = item.get("calculator_pct")
+        mrh = item.get("mrh_price")
+        if mrh and calc_pct:
+            item["ready_price"] = round(mrh * (1 - calc_pct / 200.0), 2)
+        else:
+            item["ready_price"] = None
+        stock = db.get_stock(item["symbol"])
+        item["sector"] = stock.get("sector") if stock else None
+        item["industry"] = stock.get("industry") if stock else None
+
+    sector_counts = Counter(item.get("sector") or "Unknown" for item in items)
+    occupied_sectors = _get_occupied_sectors()
+
+    return templates.TemplateResponse("watchlist.html", {
+        "request": request,
+        "items": items,
+        "fx_rate": fx,
+        "sector_counts": dict(sorted(sector_counts.items(), key=lambda x: -x[1])),
+        "occupied_sectors": occupied_sectors,
+    })
+
+
+@app.post("/watchlist/add/{symbol}")
+async def add_to_watchlist(symbol: str):
+    symbol = symbol.upper()
+    stock = db.get_stock(symbol)
+    if not stock:
+        raise HTTPException(status_code=404, detail=f"{symbol} not found in screener")
+    if not stock.get("fundamental_pass"):
+        raise HTTPException(status_code=400, detail=f"{symbol} does not pass fundamentals")
+
+    if db.get_watchlist_item(symbol) is None:
+        db.upsert_watchlist(symbol, {"name": stock.get("name", symbol), "signal_status": "no_mrh"})
+        threading.Thread(target=scheduler.run_price_analysis_for, args=(symbol,), daemon=True).start()
+
+    return RedirectResponse(url="/watchlist", status_code=303)
+
+
+@app.post("/watchlist/add-manual")
+async def add_to_watchlist_manual(symbol: str = Form(...)):
+    """Add any ticker to the watchlist regardless of whether it passed the VAX scan."""
+    symbol = symbol.upper().strip()
+    if not symbol:
+        return RedirectResponse(url="/watchlist", status_code=303)
+
+    if db.get_watchlist_item(symbol) is not None:
+        return RedirectResponse(url=f"/position/{symbol}", status_code=303)
+
+    # Fetch fundamentals to get name, sector, industry — don't require VAX pass
+    stock = db.get_stock(symbol)
+    if not stock:
+        try:
+            data = fetcher.fetch_fundamentals(symbol)
+            passes, fails = fetcher.apply_vax_filter(data)
+            data["fundamental_pass"] = 1 if passes else 0
+            data["fail_reasons"] = str(fails) if fails else None
+            db.upsert_stock(symbol, data)
+            stock = data
+        except Exception as e:
+            logger.warning(f"Manual add {symbol}: could not fetch fundamentals: {e}")
+            stock = {"name": symbol}
+
+    db.upsert_watchlist(symbol, {
+        "name": stock.get("name", symbol),
+        "signal_status": "no_mrh",
+        "manually_added": 1,
+    })
+    threading.Thread(target=scheduler.run_price_analysis_for, args=(symbol,), daemon=True).start()
+    return RedirectResponse(url=f"/position/{symbol}", status_code=303)
+
+
+@app.post("/watchlist/remove/{symbol}")
+async def remove_from_watchlist(symbol: str):
+    if symbol.upper() not in set(db.get_invested_symbols()):
+        db.remove_from_watchlist(symbol.upper())
+    return RedirectResponse(url="/watchlist", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Position detail + calculator
+# ---------------------------------------------------------------------------
+
+@app.get("/position/{symbol}", response_class=HTMLResponse)
+async def position_detail(request: Request, symbol: str, account: int = Query(default=1)):
+    symbol = symbol.upper()
+    item = db.get_watchlist_item(symbol)
+    stock = db.get_stock(symbol)
+    accounts = db.get_accounts()
+    active_account = db.get_account(account) or accounts[0]
+
+    if not item and not stock:
+        raise HTTPException(status_code=404, detail=f"{symbol} not found")
+
+    if not item:
+        item = {"symbol": symbol, "name": stock.get("name", symbol), "signal_status": "no_mrh"}
+
+    fx = fetcher.get_gbp_usd()
+    per_stock_gbp = _per_stock_gbp(active_account)
+    mrh_price = item.get("mrh_price") or 0
+    calc_pct = item.get("calculator_pct")  # None when no historical troughs found
+    current_price = item.get("current_price") or 0
+
+    positions = db.get_positions(symbol, account_id=active_account["id"])
+    filled_levels = [p["entry_level"] for p in positions]
+    summary = analysis.compute_position_summary(positions)
+
+    calc = None
+    if mrh_price and calc_pct:
+        calc = analysis.build_calculator(
+            symbol=symbol,
+            mrh_price=mrh_price,
+            calculator_pct=calc_pct,
+            total_gbp=per_stock_gbp,
+            fx_rate=fx,
+            filled_entries=filled_levels,
+        )
+
+    available_calcs = sorted(CALCULATORS.keys())
+
+    # Fetch price history and news concurrently (both are network-bound)
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        price_future = pool.submit(fetcher.fetch_price_history, symbol)
+        news_future  = pool.submit(fetcher.fetch_news, symbol)
+        price_df    = price_future.result()
+        recent_news = news_future.result()
+
+    # Cycle timing + 5yr price stats (best-effort — skip if price history unavailable)
+    cycle_timing = None
+    price_stats = None
+    try:
+        if price_df is not None and len(price_df) >= 60 and calc_pct is not None:
+            closes = price_df["Close"]
+            cycle_timing = analysis.compute_cycle_timing(closes, calc_pct)
+            # 5yr high uses intraday High; 5yr low uses intraday Low
+            hi_idx = price_df["High"].idxmax()
+            lo_idx = price_df["Low"].idxmin()
+            price_stats = {
+                "high_5yr":      round(float(price_df["High"].max()), 2),
+                "high_5yr_date": str(hi_idx.date()) if hasattr(hi_idx, "date") else str(hi_idx)[:10],
+                "low_5yr":       round(float(price_df["Low"].min()), 2),
+                "low_5yr_date":  str(lo_idx.date()) if hasattr(lo_idx, "date") else str(lo_idx)[:10],
+            }
+    except Exception as e:
+        logger.debug(f"{symbol}: cycle timing / price stats failed: {e}")
+
+    occupied_sectors = _get_occupied_sectors()
+    this_sector = (stock or {}).get("sector")
+    # Sector is "occupied" if another stock (not this one) has a position there
+    sector_conflict = (
+        this_sector
+        and this_sector in occupied_sectors
+        and any(s != symbol for s in occupied_sectors[this_sector])
+    )
+
+    return templates.TemplateResponse("position.html", {
+        "request": request,
+        "item": item,
+        "stock": stock or {},
+        "calc": calc,
+        "positions": positions,
+        "summary": summary,
+        "fx_rate": fx,
+        "per_stock_gbp": per_stock_gbp,
+        "available_calcs": available_calcs,
+        "current_price": current_price,
+        "accounts": accounts,
+        "active_account": active_account,
+        "cycle_timing": cycle_timing,
+        "price_stats": price_stats,
+        "recent_news": recent_news,
+        "sector_conflict": sector_conflict,
+        "sector_conflict_symbols": [s for s in occupied_sectors.get(this_sector, []) if s != symbol],
+    })
+
+
+@app.post("/position/{symbol}/set-calculator")
+async def set_calculator(symbol: str, calculator_pct: int = Form(...)):
+    symbol = symbol.upper()
+    if calculator_pct not in CALCULATORS:
+        raise HTTPException(status_code=400, detail="Invalid calculator")
+    db.upsert_watchlist(symbol, {"calculator_pct": calculator_pct})
+    return RedirectResponse(url=f"/position/{symbol}", status_code=303)
+
+
+@app.post("/position/{symbol}/set-mrh")
+async def set_mrh(symbol: str, mrh_price: float = Form(...), mrh_date: str = Form(default="")):
+    symbol = symbol.upper()
+    db.upsert_watchlist(symbol, {
+        "mrh_price": mrh_price,
+        "mrh_date": mrh_date if mrh_date else datetime.utcnow().strftime("%Y-%m-%d"),
+    })
+    return RedirectResponse(url=f"/position/{symbol}", status_code=303)
+
+
+@app.post("/position/{symbol}/add-entry")
+async def add_position_entry(
+    symbol: str,
+    account_id: int = Form(default=1),
+    entry_level: float = Form(...),
+    entry_price_usd: float = Form(...),
+    shares_bought: float = Form(...),
+    amount_gbp: float = Form(...),
+    fx_rate: float = Form(...),
+    entry_date: str = Form(...),
+    notes: str = Form(""),
+):
+    symbol = symbol.upper()
+    amount_usd = amount_gbp * fx_rate
+    db.add_position(
+        symbol=symbol,
+        entry_level=entry_level,
+        entry_price_usd=entry_price_usd,
+        shares_bought=shares_bought,
+        amount_gbp=amount_gbp,
+        amount_usd=amount_usd,
+        fx_rate=fx_rate,
+        entry_date=entry_date,
+        notes=notes,
+        account_id=account_id,
+    )
+    return RedirectResponse(url=f"/position/{symbol}?account={account_id}", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Account settings
+# ---------------------------------------------------------------------------
+
+@app.get("/accounts", response_class=HTMLResponse)
+async def accounts_page(request: Request):
+    accounts = db.get_accounts()
+    return templates.TemplateResponse("accounts.html", {
+        "request": request,
+        "accounts": accounts,
+        "fx_rate": fetcher.get_gbp_usd(),
+    })
+
+
+@app.post("/accounts/{account_id}/update")
+async def update_account(
+    account_id: int,
+    total_fund_gbp: float = Form(...),
+    num_positions: int = Form(...),
+    notes: str = Form(""),
+):
+    db.upsert_account(account_id, {
+        "total_fund_gbp": total_fund_gbp,
+        "num_positions": num_positions,
+        "notes": notes,
+    })
+    return RedirectResponse(url="/accounts", status_code=303)
+
+
+@app.post("/position/{symbol}/delete-entry/{entry_id}")
+async def delete_position_entry(symbol: str, entry_id: int):
+    db.delete_position(entry_id, symbol=symbol.upper())
+    return RedirectResponse(url=f"/position/{symbol.upper()}", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Manual scan triggers
+# ---------------------------------------------------------------------------
+
+@app.post("/scan/fundamentals")
+async def trigger_fundamental_scan():
+    scheduler.trigger_fundamental_scan()
+    return JSONResponse({"status": "started", "message": "Fundamental scan running in background"})
+
+
+@app.post("/scan/watchlist-fundamentals")
+async def trigger_watchlist_fundamental_scan():
+    scheduler.trigger_watchlist_fundamental_scan()
+    return JSONResponse({"status": "started", "message": "Watchlist fundamentals scan running"})
+
+
+@app.post("/scan/prices")
+async def trigger_price_scan():
+    scheduler.trigger_price_scan()
+    return JSONResponse({"status": "started", "message": "Price scan running in background",
+                         "total": len(db.get_watchlist())})
+
+
+@app.get("/api/scan-progress")
+async def scan_progress(since: str = Query(default="")):
+    """Return how many watchlist symbols have been updated since `since` (ISO timestamp)."""
+    watchlist = db.get_watchlist()
+    total = len(watchlist)
+    if not since:
+        return JSONResponse({"total": total, "updated": 0, "done": False})
+    updated = sum(
+        1 for w in watchlist
+        if w.get("last_price_check") and w["last_price_check"] >= since
+    )
+    return JSONResponse({"total": total, "updated": updated, "done": updated >= total})
+
+
+@app.post("/scan/stock/{symbol}")
+async def trigger_single_scan(symbol: str):
+    import threading
+    sym = symbol.upper()
+
+    def _run():
+        scheduler.run_price_analysis_for(sym)
+
+    threading.Thread(target=_run, daemon=True).start()
+    return JSONResponse({"status": "started", "symbol": sym})
+
+
+@app.post("/scan/sync-watchlist")
+async def trigger_sync_watchlist():
+    """Add all fundamental passes to watchlist and run price analysis (background)."""
+    import threading
+
+    def _run():
+        scheduler.sync_watchlist_with_db_passes()
+
+    threading.Thread(target=_run, daemon=True).start()
+    return JSONResponse({"status": "started",
+                         "message": "Syncing watchlist with fundamental passes…"})
+
+
+# ---------------------------------------------------------------------------
+# Chart analysis helpers
+# ---------------------------------------------------------------------------
+
+def _pivot_points(ohlcv: list, n: int = 0):
+    """Return (high_idxs, low_idxs) using n-bar pivot rule."""
+    if not n:
+        n = min(15, max(3, len(ohlcv) // 20))
+    closes = [c["close"] for c in ohlcv]
+    highs, lows = [], []
+    for i in range(n, len(closes) - n):
+        window = closes[i - n: i + n + 1]
+        if closes[i] >= max(window):
+            highs.append(i)
+        if closes[i] <= min(window):
+            lows.append(i)
+    return highs, lows
+
+
+def _sr_levels(ohlcv: list, high_idxs: list, low_idxs: list,
+               pct: float = 0.015, max_lvl: int = 6) -> list:
+    """Cluster pivot prices into horizontal S/R levels."""
+    closes = [c["close"] for c in ohlcv]
+    prices = sorted(closes[i] for i in high_idxs + low_idxs)
+    clusters: list = []
+    for p in prices:
+        for cl in clusters:
+            if abs(p - cl["ctr"]) / cl["ctr"] < pct:
+                cl["pts"].append(p)
+                cl["ctr"] = sum(cl["pts"]) / len(cl["pts"])
+                break
+        else:
+            clusters.append({"ctr": p, "pts": [p]})
+    clusters.sort(key=lambda c: -len(c["pts"]))
+    return [round(c["ctr"], 2) for c in clusters[:max_lvl]]
+
+
+def _trend_lines(ohlcv: list, high_idxs: list, low_idxs: list) -> list:
+    """Return diagonal trend-line dicts: last 2 swing lows (support) and highs (resistance)."""
+    closes = [c["close"] for c in ohlcv]
+    times  = [c["time"]  for c in ohlcv]
+    result = []
+    last_t = times[-1]
+
+    for idxs, color, label in [
+        (low_idxs,  "#ff9100", "Support"),
+        (high_idxs, "#8b5cf6", "Resistance"),
+    ]:
+        if len(idxs) < 2:
+            continue
+        i1, i2 = idxs[-2], idxs[-1]
+        t1, p1 = times[i1], closes[i1]
+        t2, p2 = times[i2], closes[i2]
+        if t2 == t1:
+            continue
+        slope = (p2 - p1) / (t2 - t1)
+        p_end = round(p2 + slope * (last_t - t2), 2)
+        result.append({
+            "points": [{"time": t1, "value": p1}, {"time": last_t, "value": p_end}],
+            "color": color, "width": 1, "label": label,
+        })
+    return result
+
+
+# ---------------------------------------------------------------------------
+# API endpoints (JSON)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/status")
+async def api_status():
+    watchlist = db.get_watchlist()
+    stocks = db.get_all_stocks()
+    accounts = db.get_accounts()
+    fx = fetcher.get_gbp_usd()
+    return {
+        "total_scanned": len(stocks),
+        "total_qualified": sum(1 for s in stocks if s.get("fundamental_pass")),
+        "watchlist_count": len(watchlist),
+        "ready": sum(1 for w in watchlist if w.get("signal_status") == "ready"),
+        "approaching": sum(1 for w in watchlist if w.get("signal_status") == "approaching"),
+        "invested": len(db.get_invested_symbols()),
+        "fx_gbp_usd": fx,
+        "accounts": [{"id": a["id"], "name": a["name"],
+                      "per_stock_gbp": _per_stock_gbp(a)} for a in accounts],
+    }
+
+
+@app.get("/api/chart/{symbol}")
+async def api_chart(symbol: str, period: str = Query(default="1y")):
+    """Return OHLCV + overlay lines (MRH, trough, drop levels, profit targets)."""
+    sym = symbol.upper()
+    # Choose yfinance period + interval based on requested period
+    yf_map = {
+        "1m":  ("1mo",  "1h"),
+        "3m":  ("3mo",  "1d"),   # daily candles so 3M matches Finviz view
+        "6m":  ("6mo",  "1d"),
+        "1y":  ("1y",   "1d"),
+        "3y":  ("3y",   "1wk"),
+        "5y":  ("5y",   "1wk"),
+    }
+    yf_period, yf_interval = yf_map.get(period, ("1y", "1d"))
+    try:
+        import yfinance as yf
+        ticker = yf.Ticker(sym)
+        hist = ticker.history(period=yf_period, interval=yf_interval, auto_adjust=False)
+        if hist.empty:
+            return JSONResponse({"ohlcv": [], "lines": [], "symbol": sym})
+
+        # Build OHLCV list (Lightweight Charts expects Unix seconds as "time")
+        ohlcv = []
+        for ts, row in hist.iterrows():
+            # Normalise timezone: use UTC timestamp
+            try:
+                t = int(ts.timestamp())
+            except Exception:
+                import calendar
+                t = calendar.timegm(ts.timetuple())
+            ohlcv.append({
+                "time":  t,
+                "open":  round(float(row["Open"]),  2),
+                "high":  round(float(row["High"]),  2),
+                "low":   round(float(row["Low"]),   2),
+                "close": round(float(row["Close"]), 2),
+                "volume": int(row["Volume"]),
+            })
+
+        # --- Overlay lines ---
+        lines = []
+        watchlist_item = db.get_watchlist_item(sym)
+        mrh_price = watchlist_item.get("mrh_price") if watchlist_item else None
+        calc_pct  = (watchlist_item.get("calculator_pct") or 50) if watchlist_item else 50
+
+        # Auto-detect MRH from OHLCV if not set via watchlist
+        mrh_idx = None
+        if not mrh_price and ohlcv:
+            closes = [c["close"] for c in ohlcv]
+            # Use the highest close in the first 90% of bars so there's room for a trough
+            search_end = max(1, int(len(closes) * 0.90))
+            peak_val = max(closes[:search_end])
+            peak_idx_candidate = closes.index(peak_val)
+            # Only use it if price has since dropped at least 3% (confirms it's a real peak)
+            post = closes[peak_idx_candidate:]
+            if post and min(post) < peak_val * 0.97:
+                mrh_price = peak_val
+                mrh_idx   = peak_idx_candidate
+
+        if mrh_price:
+            lines.append({"price": round(mrh_price, 2), "color": "#00e676", "width": 2,
+                          "style": "solid", "label": f"MRH ${mrh_price:.2f}"})
+            # Drop % lines from MRH (-10%, -20% … up to calculator depth)
+            depth = calc_pct / 100.0
+            d = 0.10
+            while d <= depth + 0.005:
+                pct_int   = int(round(d * 100))
+                is_ready  = abs(d - depth / 2) < 0.015
+                is_target = abs(d - depth)      < 0.015
+                if is_target:
+                    color, lw = "#00e676", 2        # bright green = final entry target
+                elif is_ready:
+                    color, lw = "#ff9100", 2        # orange = approaching / ready threshold
+                else:
+                    color, lw = "rgba(255,145,0,0.4)", 1
+                lines.append({"price": round(mrh_price * (1 - d), 2),
+                               "color": color, "width": lw,
+                               "style": "dashed", "label": f"-{pct_int}%"})
+                d = round(d + 0.10, 2)
+
+        # Trough: lowest close AFTER the MRH (chronologically)
+        trough_price = None
+        if ohlcv and mrh_price:
+            # Determine the index of the MRH bar
+            if mrh_idx is None and watchlist_item and watchlist_item.get("mrh_date"):
+                try:
+                    import datetime as dt
+                    mrh_ts = int(dt.datetime.strptime(
+                        watchlist_item["mrh_date"], "%Y-%m-%d").timestamp())
+                    mrh_idx = next(
+                        (i for i, c in enumerate(ohlcv) if c["time"] >= mrh_ts), None)
+                except Exception:
+                    pass
+            if mrh_idx is None:
+                closes = [c["close"] for c in ohlcv]
+                try:
+                    mrh_idx = closes.index(mrh_price)
+                except ValueError:
+                    mrh_idx = max(range(len(closes)), key=lambda i: closes[i])
+            post_mrh = [c["close"] for c in ohlcv[mrh_idx + 1:]]
+            if post_mrh:
+                trough_price = min(post_mrh)
+
+        if trough_price:
+            lines.append({"price": round(trough_price, 2), "color": "#ff9100", "width": 2,
+                          "style": "dotted", "label": f"Trough ${trough_price:.2f}"})
+
+        # S/R horizontal levels (pivot clustering)
+        high_idxs, low_idxs = _pivot_points(ohlcv)
+        sr_prices = _sr_levels(ohlcv, high_idxs, low_idxs)
+        # Exclude levels too close to MRH or trough (already shown)
+        def _near(a, b, pct=0.012):
+            return a and b and abs(a - b) / b < pct
+        sr_lines = [
+            {"price": p, "color": "rgba(139,92,246,0.45)", "width": 1,
+             "style": "solid", "label": ""}
+            for p in sr_prices
+            if not _near(p, mrh_price) and not _near(p, trough_price)
+        ]
+
+        # Diagonal trend lines from swing highs / lows
+        trendlines = _trend_lines(ohlcv, high_idxs, low_idxs)
+
+        # Profit target lines if user holds a position
+        all_positions = db.get_positions(sym)
+        avg_price = None
+        if all_positions:
+            total_cost   = sum(p["amount_usd"]    for p in all_positions if p.get("amount_usd"))
+            total_shares = sum(p["shares_bought"] for p in all_positions if p.get("shares_bought"))
+            if total_shares and total_cost:
+                avg_price = total_cost / total_shares
+
+        if avg_price:
+            lines.append({"price": round(avg_price, 2), "color": "#00e5ff", "width": 2,
+                          "style": "solid", "label": f"Avg entry ${avg_price:.2f}"})
+            for pct, label in [(0.02, "+2%"), (0.05, "+5%"), (0.10, "+10%"),
+                               (0.15, "+15%"), (0.20, "+20%")]:
+                lines.append({"price": round(avg_price * (1 + pct), 2),
+                               "color": "rgba(0,229,255,0.5)", "width": 1,
+                               "style": "dashed", "label": label})
+
+        # Append today's live bar if the last bar is not from today
+        try:
+            import datetime as _dt
+            today_date = _dt.datetime.now(_dt.timezone.utc).date()
+            fi = ticker.fast_info
+            live_price = fi.last_price
+            if live_price and live_price > 0 and ohlcv:
+                last_bar_date = _dt.date.fromtimestamp(ohlcv[-1]["time"])
+                if last_bar_date < today_date:
+                    today_ts = int(_dt.datetime(today_date.year, today_date.month, today_date.day,
+                                                14, 30, tzinfo=_dt.timezone.utc).timestamp())
+                    ohlcv.append({
+                        "time":   today_ts,
+                        "open":   round(float(fi.open or live_price), 2),
+                        "high":   round(float(fi.day_high or live_price), 2),
+                        "low":    round(float(fi.day_low  or live_price), 2),
+                        "close":  round(float(live_price), 2),
+                        "volume": int(fi.last_volume or 0),
+                    })
+        except Exception:
+            pass
+
+        return JSONResponse({"ohlcv": ohlcv, "lines": lines, "sr_lines": sr_lines,
+                             "trendlines": trendlines, "symbol": sym,
+                             "mrh_price": mrh_price, "avg_price": avg_price})
+    except Exception as e:
+        logger.warning(f"Chart data error for {sym}: {e}")
+        return JSONResponse({"ohlcv": [], "lines": [], "symbol": sym})
+
+
+@app.get("/api/prices")
+async def api_prices(symbols: str = Query(...)):
+    """Return current price + day change for a comma-separated list of symbols."""
+    import yfinance as yf
+    result = {}
+    for sym in [s.strip().upper() for s in symbols.split(",") if s.strip()]:
+        try:
+            fi = yf.Ticker(sym).fast_info
+            price = fi.last_price
+            prev  = fi.previous_close
+            change_pct = ((price - prev) / prev * 100) if prev and price else None
+            result[sym] = {
+                "price":      round(float(price), 2) if price else None,
+                "prev_close": round(float(prev),  2) if prev  else None,
+                "change_pct": round(change_pct,   2) if change_pct is not None else None,
+                "day_high":   round(float(fi.day_high), 2) if fi.day_high else None,
+                "day_low":    round(float(fi.day_low),  2) if fi.day_low  else None,
+            }
+        except Exception as e:
+            result[sym] = {"price": None, "error": str(e)}
+    return JSONResponse(result)
+
+
+@app.get("/api/stock/{symbol}")
+async def api_stock(symbol: str):
+    sym = symbol.upper()
+    stock = db.get_stock(sym)
+    item = db.get_watchlist_item(sym)
+    positions = db.get_positions(sym)
+    return {
+        "stock": stock,
+        "watchlist": item,
+        "positions": positions,
+        "summary": analysis.compute_position_summary(positions),
+    }

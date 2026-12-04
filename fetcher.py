@@ -1,0 +1,577 @@
+"""
+Data fetching: NASDAQ stock list, fundamental data, price history, FX rates.
+"""
+import time
+import logging
+from typing import Optional, List, Tuple
+import requests
+import pandas as pd
+import yfinance as yf
+from datetime import datetime
+
+# Simple in-process caches keyed by symbol
+_price_history_cache: dict = {}   # symbol -> (timestamp, Series)
+_news_cache: dict = {}            # symbol -> (timestamp, list)
+_PRICE_HISTORY_TTL = 3600        # 1 hour
+_NEWS_TTL = 900                  # 15 minutes
+from config import (
+    FMP_API_KEY, VAX_MIN_MARKET_CAP, HISTORY_YEARS,
+    VAX_MIN_ROE, VAX_MIN_ROI, VAX_MIN_ROA,
+    VAX_MIN_EPS_THIS_YEAR, VAX_MIN_EPS_NEXT_YEAR, VAX_MIN_EPS_5YR,
+    VAX_MAX_PEG, VAX_MAX_DEBT_EQUITY, VAX_MIN_INSTITUTIONAL, VAX_MAX_INSTITUTIONAL
+)
+
+logger = logging.getLogger(__name__)
+
+NASDAQ_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "application/json"
+}
+
+
+# ---------------------------------------------------------------------------
+# NASDAQ stock list
+# ---------------------------------------------------------------------------
+
+def fetch_symbols_fmp() -> List[str]:
+    """Get NASDAQ + NYSE stocks >$1B market cap via FMP screener."""
+    syms: List[str] = []
+    for exchange in ("NASDAQ", "NYSE", "AMEX"):
+        url = (
+            f"https://financialmodelingprep.com/api/v3/stock-screener"
+            f"?marketCapMoreThan=1000000000&exchange={exchange}&limit=3000&apikey={FMP_API_KEY}"
+        )
+        try:
+            r = requests.get(url, timeout=15)
+            r.raise_for_status()
+            data = r.json()
+            batch = [item["symbol"] for item in data if item.get("symbol")]
+            logger.info(f"FMP {exchange}: {len(batch)} symbols")
+            syms.extend(batch)
+        except Exception as e:
+            logger.warning(f"FMP {exchange} fetch failed: {e}")
+    # deduplicate preserving order
+    seen: set = set()
+    result = []
+    for s in syms:
+        if s not in seen:
+            seen.add(s)
+            result.append(s)
+    return result
+
+
+def fetch_symbols_free() -> List[str]:
+    """
+    Get all NASDAQ + NYSE symbols from NASDAQ's public API, filter by market cap.
+    Used when no FMP key is set.
+    """
+    symbols: List[str] = []
+    for exchange in ("nasdaq", "nyse", "amex"):
+        url = (
+            f"https://api.nasdaq.com/api/screener/stocks"
+            f"?tableonly=true&limit=5000&offset=0&exchange={exchange}"
+        )
+        try:
+            r = requests.get(url, headers=NASDAQ_HEADERS, timeout=20)
+            r.raise_for_status()
+            rows = r.json().get("data", {}).get("table", {}).get("rows") or []
+            batch = []
+            for row in rows:
+                sym = (row.get("symbol") or "").strip().upper()
+                if not sym or "/" in sym or "^" in sym:
+                    continue
+                mc_str = (row.get("marketCap") or "").replace("$", "").replace(",", "").strip()
+                mc_usd = _parse_market_cap_str(mc_str)
+                if mc_usd and mc_usd >= VAX_MIN_MARKET_CAP:
+                    batch.append(sym)
+            logger.info(f"NASDAQ API {exchange.upper()}: {len(batch)} symbols with market cap >$1B")
+            symbols.extend(batch)
+        except Exception as e:
+            logger.error(f"NASDAQ API {exchange} fetch failed: {e}")
+    # deduplicate
+    seen: set = set()
+    result = []
+    for s in symbols:
+        if s not in seen:
+            seen.add(s)
+            result.append(s)
+    return result
+
+
+def _parse_market_cap_str(s: str) -> Optional[float]:
+    """Parse '$1.5B', '300M', '2T' etc. into a float USD value."""
+    if not s:
+        return None
+    s = s.replace("$", "").replace(",", "").strip()
+    multipliers = {"T": 1e12, "B": 1e9, "M": 1e6, "K": 1e3}
+    for suffix, mult in multipliers.items():
+        if s.upper().endswith(suffix):
+            try:
+                return float(s[:-1]) * mult
+            except ValueError:
+                return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def get_nasdaq_symbols() -> List[str]:
+    """Return NASDAQ + NYSE + AMEX symbols above the market cap threshold."""
+    if FMP_API_KEY:
+        try:
+            syms = fetch_symbols_fmp()
+            if syms:
+                logger.info(f"FMP returned {len(syms)} symbols total")
+                return syms
+        except Exception as e:
+            logger.warning(f"FMP fetch failed ({e}), falling back to NASDAQ API")
+    return fetch_symbols_free()
+
+
+# ---------------------------------------------------------------------------
+# Fundamental data (via yfinance)
+# ---------------------------------------------------------------------------
+
+def _fetch_fmp_key_metrics(symbol: str) -> dict:
+    """Fetch key metrics from FMP as a fallback for fields yfinance misses.
+
+    Returns a dict with keys: peg_ratio, roic, debt_equity.
+    Any field that FMP also can't supply stays None.
+    """
+    if not FMP_API_KEY:
+        return {}
+    try:
+        url = (f"https://financialmodelingprep.com/api/v3/key-metrics/{symbol}"
+               f"?limit=1&apikey={FMP_API_KEY}")
+        r = requests.get(url, timeout=10)
+        r.raise_for_status()
+        data = r.json()
+        if not data or not isinstance(data, list):
+            return {}
+        m = data[0]
+        result = {}
+        # PEG ratio
+        result["peg_ratio"] = _safe(m.get("priceEarningsToGrowthRatio") or m.get("pegRatio"))
+        # ROIC (Return on Invested Capital) — Finviz calls this "Return on Invested Capital"
+        roic = _safe(m.get("roic"))
+        result["roic"] = roic  # already a decimal (e.g. 0.15 = 15%)
+        # Debt/Equity from FMP is already a plain ratio
+        result["debt_equity"] = _safe(m.get("debtToEquity"))
+        return result
+    except Exception as e:
+        logger.debug(f"{symbol}: FMP key-metrics fallback failed: {e}")
+        return {}
+
+
+def fetch_fundamentals(symbol: str) -> dict:
+    """
+    Fetch VAX fundamental metrics for a single ticker.
+    Returns dict with all metrics (None where unavailable).
+    PEG is calculated as forwardPE / (eps_next_yr * 100) to match Finviz methodology.
+    FMP fills gaps for PEG (when forward data unavailable) and ROIC.
+    """
+    try:
+        t = yf.Ticker(symbol)
+        info = t.info or {}
+    except Exception as e:
+        logger.warning(f"{symbol}: yfinance info failed: {e}")
+        return _empty_fundamentals(symbol)
+
+    roe = _safe(info.get("returnOnEquity"))
+    roa = _safe(info.get("returnOnAssets"))
+    inst = _safe(info.get("heldPercentInstitutions"))
+    mktcap = _safe(info.get("marketCap"))
+    name = info.get("longName") or info.get("shortName") or symbol
+    sector = info.get("sector", "")
+
+    # D/E: yfinance reports as percentage (e.g. 40 = 40%), normalise to decimal
+    de_raw = _safe(info.get("debtToEquity"))
+    debt_equity = de_raw / 100.0 if de_raw is not None else None
+
+    # ROI: Net Income / (Equity + LT Debt)
+    roi = _calc_roi(t)
+
+    # EPS estimates from growth_estimates table (matches Finviz figures)
+    eps_ttm, eps_next_yr, eps_5yr = _fetch_eps_growth(t)
+
+    # Forward PEG = forwardPE / (eps_5yr * 100)
+    # Finviz uses 5-year forward EPS growth (LTG) for PEG, not 1-year next-year growth.
+    # e.g. ERO: forwardPE 4.76 / 5yr growth 28.17% = 0.17 matches Finviz exactly.
+    forward_pe = _safe(info.get("forwardPE"))
+    peg = None
+    if forward_pe is not None and eps_5yr is not None and eps_5yr > 0:
+        peg = forward_pe / (eps_5yr * 100)
+        logger.debug(f"{symbol}: forward PEG = {forward_pe:.1f} / 5yr {eps_5yr*100:.1f}% = {peg:.2f}")
+    elif forward_pe is not None and eps_next_yr is not None and eps_next_yr > 0:
+        peg = forward_pe / (eps_next_yr * 100)
+        logger.debug(f"{symbol}: forward PEG (1yr fallback) = {forward_pe:.1f} / {eps_next_yr*100:.1f}% = {peg:.2f}")
+
+    # FMP fallback for PEG (when forwardPE or eps_next_yr unavailable) and ROIC
+    needs_fmp = peg is None or roi is None
+    if needs_fmp and FMP_API_KEY:
+        fmp = _fetch_fmp_key_metrics(symbol)
+        if peg is None:
+            peg = fmp.get("peg_ratio")
+            if peg is not None:
+                logger.debug(f"{symbol}: PEG filled from FMP ({peg:.2f})")
+        if roi is None:
+            roi = fmp.get("roic")
+            if roi is not None:
+                logger.debug(f"{symbol}: ROIC filled from FMP ({roi:.2%})")
+        if debt_equity is None:
+            debt_equity = fmp.get("debt_equity")
+
+    # Last resort: yfinance trailing pegRatio (less accurate but better than nothing)
+    if peg is None:
+        peg = _safe(info.get("pegRatio"))
+
+    # Company profile
+    description = info.get("longBusinessSummary") or None
+    industry    = info.get("industry") or None
+    website     = info.get("website") or None
+    employees   = info.get("fullTimeEmployees") or None
+
+    # First trade year — from firstTradeDateMilliseconds (ms since epoch)
+    first_trade_year = None
+    ftd_ms = info.get("firstTradeDateMilliseconds")
+    if ftd_ms:
+        try:
+            from datetime import timezone
+            first_trade_year = datetime.utcfromtimestamp(int(ftd_ms) / 1000).year
+        except Exception:
+            pass
+
+    # Analyst consensus
+    analyst_consensus   = info.get("recommendationKey") or None
+    analyst_mean_score  = _safe(info.get("recommendationMean"))
+    analyst_count       = info.get("numberOfAnalystOpinions") or None
+    analyst_target_mean = _safe(info.get("targetMeanPrice"))
+    analyst_target_high = _safe(info.get("targetHighPrice"))
+    analyst_target_low  = _safe(info.get("targetLowPrice"))
+
+    # Rating breakdown from most recent period (0m = current month)
+    analyst_strong_buy = analyst_buy = analyst_hold = analyst_sell = analyst_strong_sell = None
+    try:
+        recs = t.recommendations
+        if recs is not None and not recs.empty:
+            current = recs[recs["period"] == "0m"]
+            if current.empty:
+                current = recs.iloc[[0]]
+            row = current.iloc[0]
+            analyst_strong_buy  = int(row.get("strongBuy",  0))
+            analyst_buy         = int(row.get("buy",         0))
+            analyst_hold        = int(row.get("hold",        0))
+            analyst_sell        = int(row.get("sell",        0))
+            analyst_strong_sell = int(row.get("strongSell",  0))
+            # Use the breakdown total as analyst_count — it reflects the ratings
+            # coverage. numberOfAnalystOpinions counts EPS estimate coverage,
+            # which is a different (usually smaller) analyst pool.
+            breakdown_total = analyst_strong_buy + analyst_buy + analyst_hold + analyst_sell + analyst_strong_sell
+            if breakdown_total > 0:
+                analyst_count = breakdown_total
+    except Exception as e:
+        logger.debug(f"Analyst recommendations fetch failed: {e}")
+
+    return {
+        "name": name,
+        "sector": sector,
+        "industry": industry,
+        "description": description,
+        "website": website,
+        "employees": employees,
+        "market_cap_usd": mktcap,
+        "roe": roe,
+        "roi": roi,
+        "roa": roa,
+        "eps_growth_ttm": eps_ttm,
+        "eps_next_yr_pct": eps_next_yr,
+        "eps_5yr_pct": eps_5yr,
+        "peg_ratio": peg,
+        "debt_equity": debt_equity,
+        "institutional_pct": inst,
+        "last_fundamental_check": datetime.utcnow().isoformat(),
+        "analyst_consensus":   analyst_consensus,
+        "analyst_mean_score":  analyst_mean_score,
+        "analyst_count":       analyst_count,
+        "analyst_target_mean": analyst_target_mean,
+        "analyst_target_high": analyst_target_high,
+        "analyst_target_low":  analyst_target_low,
+        "analyst_strong_buy":  analyst_strong_buy,
+        "analyst_buy":         analyst_buy,
+        "analyst_hold":        analyst_hold,
+        "analyst_sell":        analyst_sell,
+        "analyst_strong_sell": analyst_strong_sell,
+        "first_trade_year":    first_trade_year,
+    }
+
+
+def _safe(val):
+    if val is None:
+        return None
+    try:
+        f = float(val)
+        return None if (f != f) else f  # NaN check
+    except (TypeError, ValueError):
+        return None
+
+
+def _calc_roi(ticker) -> Optional[float]:
+    """ROI = Net Income / (Total Equity + Long Term Debt)"""
+    try:
+        inc = ticker.income_stmt
+        bal = ticker.balance_sheet
+        if inc is None or inc.empty or bal is None or bal.empty:
+            return None
+
+        net_income = None
+        for label in ["Net Income", "NetIncome", "Net Income Common Stockholders"]:
+            if label in inc.index:
+                col = inc.columns[0]
+                val = _safe(inc.loc[label, col])
+                if val is not None:
+                    net_income = val
+                    break
+
+        equity = None
+        for label in ["Stockholders Equity", "Total Stockholders Equity", "Common Stock Equity"]:
+            if label in bal.index:
+                col = bal.columns[0]
+                val = _safe(bal.loc[label, col])
+                if val is not None:
+                    equity = val
+                    break
+
+        lt_debt = 0.0
+        for label in ["Long Term Debt", "LongTermDebt"]:
+            if label in bal.index:
+                col = bal.columns[0]
+                val = _safe(bal.loc[label, col])
+                if val is not None:
+                    lt_debt = val
+                    break
+
+        if net_income is not None and equity is not None and (equity + lt_debt) != 0:
+            return net_income / (equity + lt_debt)
+    except Exception as e:
+        logger.debug(f"ROI calculation failed: {e}")
+    return None
+
+
+def _fetch_eps_growth(ticker) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """Return (eps_this_yr, eps_next_yr, eps_5yr) from growth_estimates table.
+
+    growth_estimates rows:
+      '0y'  = current fiscal year consensus estimate growth  → EPS This Year
+      '+1y' = next fiscal year consensus estimate growth     → EPS Next Year
+      'LTG' = long-term growth (5yr)                        → EPS 5yr
+    """
+    eps_this, eps_next, eps_5yr = None, None, None
+    try:
+        ge = ticker.growth_estimates
+        if ge is None or ge.empty:
+            return eps_this, eps_next, eps_5yr
+
+        def _row_val(key: str) -> Optional[float]:
+            if key not in ge.index:
+                return None
+            row = ge.loc[key]
+            # prefer stockTrend (the ticker's own column) over index-trend
+            if hasattr(row, "get"):
+                val = row.get("stockTrend")
+            elif hasattr(row, "iloc"):
+                val = row.iloc[0]
+            else:
+                val = row
+            return _safe(val)
+
+        eps_this = _row_val("0y")
+        eps_next = _row_val("+1y")
+        for ltg_key in ["LTG", "+5y", "5y"]:
+            eps_5yr = _row_val(ltg_key)
+            if eps_5yr is not None:
+                break
+    except Exception as e:
+        logger.debug(f"EPS growth fetch failed: {e}")
+    return eps_this, eps_next, eps_5yr
+
+
+def _empty_fundamentals(symbol: str) -> dict:
+    return {
+        "name": symbol, "sector": None, "market_cap_usd": None,
+        "roe": None, "roi": None, "roa": None,
+        "eps_growth_ttm": None, "eps_next_yr_pct": None, "eps_5yr_pct": None,
+        "peg_ratio": None, "debt_equity": None, "institutional_pct": None,
+        "last_fundamental_check": datetime.utcnow().isoformat(),
+    }
+
+
+def apply_vax_filter(data: dict) -> Tuple[bool, List[str]]:
+    """
+    Apply VAX fundamental criteria. Returns (passes, list_of_fail_reasons).
+
+    Hard-fail rules (N/A = fail):
+      ROE, ROI, ROA, EPS This Year, EPS Next Year, D/E, Institutional %
+
+    Soft-fail rules (N/A = skip, don't penalise):
+      PEG  — tried yfinance then FMP; if both return nothing, we skip rather
+             than reject a stock purely on a data gap.
+      EPS 5yr — forward analyst estimates are often missing; skip when absent.
+    """
+    fails = []
+
+    def check(val, label, threshold, direction="min", is_ratio=False, skip_if_none=False):
+        if val is None:
+            if not skip_if_none:
+                fails.append(f"{label}: N/A")
+            return
+        if is_ratio:
+            display = f"{val:.2f}"
+            thr_display = f"{threshold:.2f}"
+            if direction == "min" and val < threshold:
+                fails.append(f"{label}: {display} (need >{thr_display})")
+            elif direction == "max" and val > threshold:
+                fails.append(f"{label}: {display} (need <{thr_display})")
+        else:
+            pct = round(val * 100, 1)
+            if direction == "min" and val < threshold:
+                fails.append(f"{label}: {pct:.1f}% (need >{threshold*100:.0f}%)")
+            elif direction == "max" and val > threshold:
+                fails.append(f"{label}: {pct:.1f}% (need <{threshold*100:.0f}%)")
+
+    def check_range(val, label, lo, hi):
+        if val is None:
+            fails.append(f"{label}: N/A")
+            return
+        pct = round(val * 100, 1)
+        if val < lo or val > hi:
+            fails.append(f"{label}: {pct:.1f}% (need {lo*100:.0f}%-{hi*100:.0f}%)")
+
+    mc = data.get("market_cap_usd")
+    if mc is None or mc < VAX_MIN_MARKET_CAP:
+        fails.append(f"Market Cap: {mc} (need >$1B)")
+
+    check(data.get("roe"), "ROE", VAX_MIN_ROE)
+    check(data.get("roi"), "ROI", VAX_MIN_ROI)
+    check(data.get("roa"), "ROA", VAX_MIN_ROA)
+    check(data.get("eps_growth_ttm"), "EPS This Year", VAX_MIN_EPS_THIS_YEAR)
+    # EPS Next Year, 5yr, and PEG: skip when no data — forward estimates are often
+    # missing or unreliable; Finviz itself doesn't filter on EPS Next Year.
+    check(data.get("eps_next_yr_pct"), "EPS Next Year", VAX_MIN_EPS_NEXT_YEAR, skip_if_none=True)
+    check(data.get("eps_5yr_pct"), "EPS 5yr", VAX_MIN_EPS_5YR, skip_if_none=True)
+    check(data.get("peg_ratio"), "PEG", VAX_MAX_PEG, direction="max",
+          is_ratio=True, skip_if_none=True)
+    check(data.get("debt_equity"), "D/E", VAX_MAX_DEBT_EQUITY, direction="max", is_ratio=True)
+    check_range(data.get("institutional_pct"), "Institutional %",
+                VAX_MIN_INSTITUTIONAL, VAX_MAX_INSTITUTIONAL)
+
+    return len(fails) == 0, fails
+
+
+# ---------------------------------------------------------------------------
+# News
+# ---------------------------------------------------------------------------
+
+def fetch_news(symbol: str, limit: int = 6) -> list:
+    """
+    Fetch recent news articles via Yahoo Finance RSS feed (cached 15 min).
+    Returns list of dicts: {title, url, source, published_date}.
+    Falls back to empty list on any error.
+    """
+    cached = _news_cache.get(symbol)
+    if cached and (time.time() - cached[0]) < _NEWS_TTL:
+        return cached[1]
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    try:
+        url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={symbol}&region=US&lang=en-US"
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+        if r.status_code != 200:
+            return []
+        root = ET.fromstring(r.text)
+        articles = []
+        for item in root.findall(".//item")[:limit]:
+            title   = item.findtext("title", "").strip()
+            link    = item.findtext("link", "").strip()
+            pubdate = item.findtext("pubDate", "").strip()
+            source  = item.findtext("source", "").strip()
+            if not title or not link:
+                continue
+            try:
+                pub_dt = parsedate_to_datetime(pubdate)
+                pub_str = pub_dt.strftime("%b %d, %Y")
+            except Exception:
+                pub_str = pubdate[:16]
+            articles.append({"title": title, "url": link,
+                              "source": source, "published": pub_str})
+        _news_cache[symbol] = (time.time(), articles)
+        return articles
+    except Exception as e:
+        logger.debug(f"{symbol}: news fetch failed: {e}")
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Price history
+# ---------------------------------------------------------------------------
+
+def fetch_price_history(symbol: str, years: int = HISTORY_YEARS) -> Optional[pd.DataFrame]:
+    """
+    Return daily OHLCV history as a DataFrame with at least Close and High columns,
+    indexed by date. Cached for 1 hour.
+
+    Callers that only need closes should use df["Close"]; callers that need
+    the intraday high for MRH detection should use df["High"].
+    """
+    cached = _price_history_cache.get(symbol)
+    if cached and (time.time() - cached[0]) < _PRICE_HISTORY_TTL:
+        return cached[1]
+    try:
+        t = yf.Ticker(symbol)
+        # auto_adjust=False returns actual market prices matching TradingView/broker quotes
+        hist = t.history(period=f"{years}y", auto_adjust=False)
+        if hist is None or hist.empty:
+            return None
+        df = hist[["Close", "High", "Low", "Volume"]].dropna(subset=["Close"])
+        _price_history_cache[symbol] = (time.time(), df)
+        return df
+    except Exception as e:
+        logger.warning(f"{symbol}: price history failed: {e}")
+        return None
+
+
+def fetch_current_price(symbol: str) -> Optional[float]:
+    try:
+        t = yf.Ticker(symbol)
+        info = t.info or {}
+        price = info.get("currentPrice") or info.get("regularMarketPrice")
+        return _safe(price)
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# FX rate GBP/USD
+# ---------------------------------------------------------------------------
+
+_fx_cache: dict = {}
+
+def get_gbp_usd() -> float:
+    """Return current GBP/USD exchange rate (cached for 1 hour)."""
+    cache_key = datetime.utcnow().strftime("%Y-%m-%d-%H")
+    if cache_key in _fx_cache:
+        return _fx_cache[cache_key]
+    try:
+        r = requests.get("https://open.er-api.com/v6/latest/GBP", timeout=10)
+        rate = r.json()["rates"]["USD"]
+        _fx_cache.clear()
+        _fx_cache[cache_key] = rate
+        _fx_cache["last"] = rate  # update last-known for fallback
+        return rate
+    except Exception as e:
+        fallback = _fx_cache.get("last", 1.27)
+        logger.warning(
+            f"FX rate fetch failed ({e}); using {'last cached' if 'last' in _fx_cache else 'hardcoded'} "
+            f"fallback GBP/USD={fallback:.4f} — share counts and GBP amounts may be wrong"
+        )
+        return fallback

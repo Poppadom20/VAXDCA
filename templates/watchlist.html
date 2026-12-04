@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}Watchlist — VAX DCA{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h5 class="mb-0 fw-bold">Watchlist</h5>
+    <small class="text-muted">{{ items|length }} stocks being monitored · GBP/USD: {{ "%.4f"|format(fx_rate) }}</small>
+  </div>
+  <div class="d-flex gap-2">
+    <form method="post" action="/watchlist/add-manual" class="d-flex gap-2">
+      <input type="text" name="symbol" class="form-control form-control-sm bg-dark text-white border-secondary"
+             placeholder="Add ticker e.g. WPM" style="width:160px" required>
+      <button type="submit" class="btn btn-sm btn-vax" title="Add any ticker to watchlist">
+        <i class="bi bi-plus-circle me-1"></i>Add
+      </button>
+    </form>
+    <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices')">
+      <i class="bi bi-arrow-repeat"></i> Refresh All
+    </button>
+  </div>
+</div>
+
+<!-- Sector diversity panel -->
+{% if sector_counts %}
+{% set total = items|length %}
+<div class="card mb-3" style="border-color:rgba(139,92,246,.2);background:rgba(139,92,246,.03)">
+  <div class="card-body py-2 px-3">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <span style="font-size:0.68rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:rgba(255,255,255,.32)">
+        <i class="bi bi-pie-chart-fill me-1" style="color:#a78bfa"></i>Sector Diversity
+      </span>
+      <span style="font-size:0.68rem;color:rgba(255,255,255,.28)">{{ sector_counts|length }} sectors across {{ total }} stocks</span>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      {% set sector_colors = {
+        'Technology': '#00d4ff',
+        'Communication Services': '#a78bfa',
+        'Health Care': '#00ff88',
+        'Basic Materials': '#ffc107',
+        'Industrials': '#ff8c42',
+        'Consumer Cyclical': '#ff6b9d',
+        'Consumer Defensive': '#69f0ae',
+        'Financial Services': '#4fc3f7',
+        'Energy': '#ffb300',
+        'Real Estate': '#81c784',
+        'Utilities': '#80cbc4',
+        'Unknown': '#4a5568',
+      } %}
+      {% for sector, count in sector_counts.items() %}
+      {% set color = sector_colors.get(sector, '#8b949e') %}
+      {% set pct = (count / total * 100) | round(0) %}
+      {% set is_occupied = sector in occupied_sectors %}
+      <div style="display:flex;align-items:center;gap:0.4rem;font-size:0.74rem{{ ';opacity:.55' if is_occupied else '' }}"
+           {% if is_occupied %}title="Occupied — position open in {{ occupied_sectors[sector]|join(', ') }}"{% endif %}>
+        <span style="width:9px;height:9px;border-radius:50%;background:{{ color }};display:inline-block;flex-shrink:0"></span>
+        <span style="color:rgba(255,255,255,.7)">{{ sector }}</span>
+        {% if is_occupied %}
+          <span style="font-size:0.6rem;padding:1px 5px;border-radius:4px;background:rgba(255,68,100,.15);border:1px solid rgba(255,68,100,.4);color:#ff4466">⛔ {{ occupied_sectors[sector]|join(', ') }}</span>
+        {% endif %}
+        <span style="color:{{ color }};font-weight:700">{{ count }}</span>
+        <span style="color:rgba(255,255,255,.25);font-size:0.65rem">{{ pct }}%</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Status legend -->
+<div class="d-flex gap-2 mb-3 flex-wrap">
+  <span class="badge badge-ready">READY — dropped &gt;50% of calculator depth</span>
+  <span class="badge badge-approaching">APPROACHING — within 10% of ready threshold</span>
+  <span class="badge badge-entry">ENTRY ZONE — dropped &gt;20%, building position</span>
+  <span class="badge badge-watching">WATCHING — waiting for 20% drop from MRH</span>
+  <span class="badge" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#8b949e">NO MRH — no qualified high yet</span>
+</div>
+
+<div class="card">
+  <div class="card-body p-0 table-responsive-mobile">
+    <table class="table table-dark table-hover mb-0">
+      <thead class="table-secondary">
+        <tr>
+          <th>Symbol</th>
+          <th>Sector</th>
+          <th>MRH</th>
+          <th>Current</th>
+          <th>Drop</th>
+          <th>Ready At</th>
+          <th>Calculator</th>
+          <th>Troughs</th>
+          <th>Status</th>
+          <th>Last Check</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for w in items %}
+      {% set status = w.signal_status or 'no_mrh' %}
+      <tr>
+        <td>
+          <a href="/position/{{ w.symbol }}" class="text-white fw-bold text-decoration-none">{{ w.symbol }}</a>
+          <div class="text-muted small">{{ (w.name or '')[:20] }}</div>
+          {% if w.invested %}<span class="badge badge-watching small">invested</span>{% endif %}
+        </td>
+        {% set sec_occupied = w.sector and w.sector in occupied_sectors and not w.invested %}
+        <td class="text-muted small" style="max-width:130px">
+          {% if w.sector %}<div style="font-size:0.72rem;color:{{ 'rgba(255,68,100,.7)' if sec_occupied else 'rgba(255,255,255,.55)' }}">
+            {{ w.sector }}{% if sec_occupied %} <span title="Position open in {{ occupied_sectors[w.sector]|join(', ') }}">⛔</span>{% endif %}
+          </div>{% endif %}
+          {% if w.industry %}<div style="font-size:0.65rem;color:rgba(255,255,255,.28)">{{ (w.industry or '')[:22] }}</div>{% endif %}
+        </td>
+        <td>{{ fmt_usd(w.mrh_price) }}</td>
+        <td>{{ fmt_usd(w.current_price) }}</td>
+        <td class="{% if status in ('ready','approaching') %}text-vax fw-bold{% else %}text-muted{% endif %}">
+          {% if w.current_drop_pct is not none %}
+            {{ "%.1f"|format(w.current_drop_pct * 100) }}%
+          {% else %}—{% endif %}
+        </td>
+        <td class="text-muted small">
+          {% if w.ready_price %}{{ fmt_usd(w.ready_price) }}{% else %}—{% endif %}
+        </td>
+        <td>
+          {% if w.calculator_pct %}
+            <span class="badge badge-watching">{{ w.calculator_pct }}%</span>
+            {% if w.trough_confidence == 'low' %}
+              <i class="bi bi-exclamation-circle text-warning small" title="Low confidence — few historical troughs found"></i>
+            {% endif %}
+          {% else %}—{% endif %}
+        </td>
+        <td class="text-muted small">
+          {% if w.num_troughs_found %}{{ w.num_troughs_found }} (avg {{ "%.0f"|format((w.avg_historical_drop or 0)*100) }}%){% else %}—{% endif %}
+        </td>
+        <td>
+          {% if status == 'ready' %}
+            <span class="badge badge-ready">READY</span>
+          {% elif status == 'approaching' %}
+            <span class="badge badge-approaching">APPROACHING</span>
+          {% elif status == 'entry_zone' %}
+            <span class="badge badge-entry">ENTRY ZONE</span>
+          {% elif status == 'watching' %}
+            <span class="badge badge-watching">WATCHING</span>
+          {% else %}
+            <span class="badge" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#8b949e">NO MRH</span>
+          {% endif %}
+        </td>
+        <td class="text-muted small">
+          {{ w.last_price_check[:10] if w.last_price_check else 'Never' }}
+        </td>
+        <td class="d-flex gap-1">
+          <a href="/position/{{ w.symbol }}" class="btn btn-sm btn-outline-secondary" title="View calculator">
+            <i class="bi bi-calculator"></i>
+          </a>
+          <button class="btn btn-sm btn-outline-secondary" title="Refresh"
+                  onclick="triggerStockScan('{{ w.symbol }}')">
+            <i class="bi bi-arrow-repeat"></i>
+          </button>
+          <form method="post" action="/watchlist/remove/{{ w.symbol }}" class="d-inline">
+            <button type="submit" class="btn btn-sm btn-outline-danger" title="Remove"
+                    onclick="return confirm('Remove {{ w.symbol }} from watchlist?')">
+              <i class="bi bi-x"></i>
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="11" class="text-center text-muted py-5">
+        Watchlist is empty.
+        <a href="/screener" class="ms-2">Go to Screener →</a>
+      </td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}

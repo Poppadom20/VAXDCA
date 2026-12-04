@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Dark background -->
+  <rect width="32" height="32" rx="7" fill="#080c14"/>
+  <!-- Subtle glow circle -->
+  <circle cx="16" cy="16" r="14" fill="none" stroke="#00e676" stroke-width="0.4" opacity="0.4"/>
+  <!-- Candlestick / chart bars -->
+  <rect x="5" y="20" width="4" height="7" rx="1" fill="#00e676" opacity="0.5"/>
+  <rect x="11" y="15" width="4" height="12" rx="1" fill="#00e676" opacity="0.7"/>
+  <rect x="17" y="10" width="4" height="17" rx="1" fill="#00e676" opacity="0.85"/>
+  <rect x="23" y="5" width="4" height="22" rx="1" fill="#00e676"/>
+  <!-- Rising arrow line -->
+  <polyline points="7,19 13,13 19,9 25,4" fill="none" stroke="#00e676" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Arrow head -->
+  <polyline points="21,4 25,4 25,8" fill="none" stroke="#00e676" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Neon glow on arrow -->
+  <polyline points="7,19 13,13 19,9 25,4" fill="none" stroke="#00e676" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.15"/>
+</svg>

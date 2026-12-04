@@ -1,0 +1,1069 @@
+{% extends "base.html" %}
+{% block title %}{{ item.symbol }} — VAX DCA{% endblock %}
+{% block content %}
+
+{% set status = item.signal_status or 'no_mrh' %}
+{% set drop_pct = item.current_drop_pct %}
+{% set cons_raw = (stock.analyst_consensus or '') | lower if stock else '' %}
+{% set cons_map = {'strong_buy':'Strong Buy','buy':'Buy','hold':'Hold','sell':'Sell','strong_sell':'Strong Sell'} %}
+{% set cons_label = cons_map.get(cons_raw, cons_raw | title) %}
+
+<style>
+/* ── Neon Glass: position page ─────────────────────────────── */
+.g-card {
+  background: rgba(255,255,255,0.025);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 14px;
+  padding: 1.2rem;
+  height: 100%;
+}
+.g-card-green  { background:rgba(0,255,136,0.04);  border-color:rgba(0,255,136,0.2); }
+.g-card-cyan   { background:rgba(0,212,255,0.04);  border-color:rgba(0,212,255,0.18); }
+.g-card-amber  { background:rgba(255,200,0,0.04);  border-color:rgba(255,200,0,0.18); }
+.g-card-purple { background:rgba(139,92,246,0.05); border-color:rgba(139,92,246,0.22); }
+.g-card-red    { background:rgba(255,68,100,0.04); border-color:rgba(255,68,100,0.2); }
+.g-card-invis  { background:transparent; border-color:transparent; padding:0; }
+
+.g-label {
+  font-size:0.63rem; font-weight:700; letter-spacing:0.1em;
+  text-transform:uppercase; color:rgba(255,255,255,0.32); margin-bottom:0.3rem;
+  display:block;
+}
+.neon-green  { color:#00ff88; text-shadow:0 0 16px rgba(0,255,136,.55); }
+.neon-cyan   { color:#00d4ff; text-shadow:0 0 16px rgba(0,212,255,.55); }
+.neon-amber  { color:#ffc107; text-shadow:0 0 16px rgba(255,193,7,.5); }
+.neon-red    { color:#ff4466; text-shadow:0 0 16px rgba(255,68,102,.5); }
+.neon-purple { color:#a78bfa; text-shadow:0 0 14px rgba(167,139,250,.5); }
+.neon-white  { color:#e8eaf0; text-shadow:0 0 8px rgba(255,255,255,.18); }
+
+.status-pill {
+  display:inline-block; border-radius:50px; padding:2px 10px;
+  font-size:0.63rem; font-weight:800; letter-spacing:0.1em; text-transform:uppercase;
+}
+.pill-ready       { background:rgba(0,255,136,.12); border:1px solid rgba(0,255,136,.5); color:#00ff88; box-shadow:0 0 10px rgba(0,255,136,.25); }
+.pill-approaching { background:rgba(255,200,0,.12);  border:1px solid rgba(255,200,0,.5);  color:#ffc107; box-shadow:0 0 8px rgba(255,200,0,.2); }
+.pill-entry_zone  { background:rgba(0,212,255,.1);   border:1px solid rgba(0,212,255,.4);  color:#00d4ff; }
+.pill-watching    { background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.18); color:rgba(255,255,255,.55); }
+.pill-no_mrh      { background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.1);  color:rgba(255,255,255,.35); }
+
+.analyst-bar { display:flex; border-radius:6px; overflow:hidden; height:12px; }
+
+.vax-track { background:rgba(255,255,255,.07); border-radius:50px; height:7px; }
+.vax-fill  { border-radius:50px; height:7px; background:linear-gradient(90deg,#00ff88,#00d4ff); box-shadow:0 0 10px rgba(0,255,136,.35); transition:width .6s ease; }
+
+.news-card {
+  background:rgba(0,212,255,0.03);
+  border:1px solid rgba(0,212,255,0.12);
+  border-radius:12px; padding:0.9rem 1.1rem;
+  transition:border-color .22s, background .22s, box-shadow .22s;
+  display:block; text-decoration:none; color:inherit;
+  box-shadow:0 0 0 0 rgba(0,212,255,0);
+}
+.news-card:hover {
+  background:rgba(0,212,255,0.07);
+  border-color:rgba(0,212,255,0.38);
+  box-shadow:0 0 18px rgba(0,212,255,0.12), inset 0 0 0 1px rgba(0,212,255,0.08);
+  color:inherit;
+}
+
+.cycle-table td, .cycle-table th { border-color:rgba(255,255,255,.07) !important; }
+
+.fund-tile {
+  background:rgba(255,255,255,.025); border:1px solid rgba(255,255,255,.07);
+  border-radius:10px; padding:0.7rem 0.6rem; text-align:center;
+}
+.fund-tile.pass { border-color:rgba(0,255,136,.2);  background:rgba(0,255,136,.025); }
+.fund-tile.fail { border-color:rgba(255,68,100,.2); background:rgba(255,68,100,.025); }
+
+.sec-title {
+  font-size:0.6rem; font-weight:700; letter-spacing:0.14em; text-transform:uppercase;
+  color:rgba(255,255,255,.25); border-bottom:1px solid rgba(255,255,255,.06);
+  padding-bottom:0.4rem; margin-bottom:0.9rem;
+}
+
+.acc-tab { border-radius:50px !important; font-size:0.74rem; }
+
+details > summary { list-style:none; }
+details > summary::-webkit-details-marker { display:none; }
+</style>
+
+<!-- ═══ HEADER ═══════════════════════════════════════════════ -->
+<div class="row g-3 mb-4">
+
+  {# ── Identity column ─────────────────────────────────────── #}
+  <div class="col-lg-3 col-md-5 align-self-start">
+    <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+      <h3 class="mb-0 fw-bold" style="letter-spacing:-0.02em">{{ item.symbol }}</h3>
+      <span class="status-pill pill-{{ status }}">{{ status | replace('_',' ') | upper }}</span>
+    </div>
+    {% if stock and stock.sector %}
+    <div style="font-size:0.72rem;color:rgba(255,255,255,.32);margin-bottom:0.3rem">
+      {{ stock.sector }}{% if stock.industry %} · {{ stock.industry }}{% endif %}
+    </div>
+    {% endif %}
+    <div style="color:rgba(255,255,255,.42);font-size:0.88rem;margin-bottom:0.5rem">{{ item.name or '' }}</div>
+    <div class="d-flex flex-wrap gap-2">
+      {% for acc in accounts %}
+      {% set is_active = acc.id == active_account.id %}
+      <a href="/position/{{ item.symbol }}?account={{ acc.id }}"
+         class="btn btn-sm acc-tab {{ 'btn-vax' if is_active else 'btn-outline-secondary' }}"
+         style="{{ 'box-shadow:0 0 14px rgba(0,230,118,.35)' if is_active else '' }}">
+        {{ acc.name }} <span style="opacity:.6;font-size:.68rem">£{{ "{:,.0f}".format(acc.total_fund_gbp / acc.num_positions) }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  {# ── About (inline, compact) ──────────────────────────────── #}
+  <div class="col-lg-4 col-md-7">
+    <div class="g-card h-100" style="padding:.7rem .9rem">
+      <div class="sec-title" style="margin-bottom:.4rem">About</div>
+      {% if stock and stock.description %}
+      <p style="font-size:0.73rem;line-height:1.5;color:rgba(255,255,255,.52);margin-bottom:.45rem">
+        {{ stock.description[:220] }}{% if stock.description|length > 220 %}…{% endif %}
+      </p>
+      {% endif %}
+      <div class="d-flex flex-wrap gap-x-3 gap-2" style="font-size:0.68rem;color:rgba(255,255,255,.32)">
+        {% if stock and stock.first_trade_year %}<span>📅 Est. {{ stock.first_trade_year }}</span>{% endif %}
+        {% if stock and stock.employees %}<span>👥 {{ "{:,}".format(stock.employees) }}</span>{% endif %}
+        {% if stock and stock.website %}
+        <a href="{{ stock.website }}" target="_blank" rel="noopener" style="color:rgba(0,212,255,.6);text-decoration:none">
+          🌐 {{ stock.website|replace('https://','') |replace('http://','') |replace('www.','') |truncate(26, false) }}
+        </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# ── Analyst (inline, compact) ────────────────────────────── #}
+  <div class="col-lg-3 col-md-8">
+    {% set cons_cls = 'g-card-green' if cons_raw in ('strong_buy','buy') else 'g-card-red' if cons_raw in ('sell','strong_sell') else 'g-card-amber' if cons_raw == 'hold' else '' %}
+    <div class="g-card {{ cons_cls }} h-100" style="padding:.7rem .9rem">
+      <div class="sec-title" style="margin-bottom:.4rem">Analyst{% if stock and stock.analyst_count %} · {{ stock.analyst_count }}{% endif %}</div>
+      {% if stock and stock.analyst_consensus %}
+        {% set neon_cons = 'neon-green' if cons_raw in ('strong_buy','buy') else 'neon-red' if cons_raw in ('sell','strong_sell') else 'neon-amber' %}
+        <div class="d-flex align-items-center gap-3 mb-1">
+          <div class="fw-bold {{ neon_cons }}" style="font-size:1.5rem;line-height:1">{{ cons_label }}</div>
+          {% if stock.analyst_mean_score %}
+          <div style="font-size:0.6rem;color:rgba(255,255,255,.25)">score {{ "%.2f"|format(stock.analyst_mean_score) }} / 5</div>
+          {% endif %}
+        </div>
+        {% set sb = stock.analyst_strong_buy or 0 %}{% set b = stock.analyst_buy or 0 %}
+        {% set h = stock.analyst_hold or 0 %}{% set s = stock.analyst_sell or 0 %}
+        {% set ss = stock.analyst_strong_sell or 0 %}{% set total_r = sb + b + h + s + ss %}
+        {% if total_r > 0 %}
+        <div class="analyst-bar mb-1">
+          {% if sb %}<div style="width:{{ (sb/total_r*100)|round }}%;background:#00c853"></div>{% endif %}
+          {% if b  %}<div style="width:{{ (b /total_r*100)|round }}%;background:#69f0ae"></div>{% endif %}
+          {% if h  %}<div style="width:{{ (h /total_r*100)|round }}%;background:#ffc107"></div>{% endif %}
+          {% if s  %}<div style="width:{{ (s /total_r*100)|round }}%;background:#ff7043"></div>{% endif %}
+          {% if ss %}<div style="width:{{ (ss/total_r*100)|round }}%;background:#ff4466"></div>{% endif %}
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2" style="font-size:0.62rem">
+          {% if sb %}<span style="color:#00c853">SB {{ sb }}</span>{% endif %}
+          {% if b  %}<span style="color:#69f0ae">B {{ b }}</span>{% endif %}
+          {% if h  %}<span style="color:#ffc107">H {{ h }}</span>{% endif %}
+          {% if s  %}<span style="color:#ff7043">S {{ s }}</span>{% endif %}
+          {% if ss %}<span style="color:#ff4466">SS {{ ss }}</span>{% endif %}
+        </div>
+        {% endif %}
+        {% if stock.analyst_target_mean %}
+        <div class="d-flex align-items-end gap-3">
+          <div class="text-center">
+            <div style="font-size:0.56rem;color:rgba(255,255,255,.25)">Low</div>
+            <div style="font-size:0.82rem;font-weight:600;color:rgba(255,255,255,.52)">${{ "%.0f"|format(stock.analyst_target_low or 0) }}</div>
+          </div>
+          <div class="text-center">
+            <div style="font-size:0.56rem;color:rgba(255,255,255,.25)">Mean</div>
+            <div class="fw-bold neon-green" style="font-size:1.2rem;line-height:1">${{ "%.0f"|format(stock.analyst_target_mean) }}</div>
+          </div>
+          <div class="text-center">
+            <div style="font-size:0.56rem;color:rgba(255,255,255,.25)">High</div>
+            <div style="font-size:0.82rem;font-weight:600;color:rgba(255,255,255,.52)">${{ "%.0f"|format(stock.analyst_target_high or 0) }}</div>
+          </div>
+          {% if current_price and stock.analyst_target_mean %}
+          {% set upside = (stock.analyst_target_mean - current_price) / current_price * 100 %}
+          <div style="font-size:0.68rem;margin-left:auto" class="{{ 'neon-green' if upside > 0 else 'neon-red' }}">
+            {{ '+' if upside > 0 }}{{ "%.1f"|format(upside) }}% to mean
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+      {% else %}
+        <div style="color:rgba(255,255,255,.22);font-size:0.8rem;padding:.5rem 0">No analyst data</div>
+      {% endif %}
+    </div>
+  </div>
+
+  {# ── Buttons ──────────────────────────────────────────────── #}
+  <div class="col-lg-2 col-md-4 d-flex flex-column gap-2 align-items-end justify-content-start align-self-start">
+    <button class="btn btn-sm btn-outline-secondary" onclick="triggerStockScan('{{ item.symbol }}')" title="Re-scan">
+      <i class="bi bi-arrow-repeat"></i>
+    </button>
+    <a href="/watchlist" class="btn btn-sm btn-outline-secondary">← Watchlist</a>
+  </div>
+
+</div>
+
+<!-- ═══ SECTOR CONFLICT WARNING ══════════════════════════════════ -->
+{% if sector_conflict %}
+<div class="alert mb-3 d-flex align-items-center gap-2" style="background:rgba(255,68,100,.1);border:1px solid rgba(255,68,100,.4);border-radius:10px;color:#ff6680;padding:0.75rem 1rem">
+  <i class="bi bi-exclamation-triangle-fill" style="font-size:1.1rem;flex-shrink:0"></i>
+  <div style="font-size:0.82rem">
+    <strong>Sector already occupied:</strong>
+    You have an active position in <strong>{{ sector_conflict_symbols | join(', ') }}</strong>,
+    which is also in <strong>{{ (stock or {}).get('sector', '') }}</strong>.
+    VAX strategy: stay in one position per sector until you exit.
+  </div>
+</div>
+{% endif %}
+
+<!-- ═══ SIGNAL TILES ════════════════════════════════════════════ -->
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-2">
+    <div class="g-card g-card-cyan">
+      <span class="g-label">Current Price</span>
+      <div class="fs-3 fw-bold neon-cyan" style="line-height:1.1">{{ fmt_usd(current_price) }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="g-card g-card-amber">
+      <span class="g-label">Most Recent High</span>
+      <div class="fs-3 fw-bold neon-amber" style="line-height:1.1">{{ fmt_usd(item.mrh_price) }}</div>
+      <div style="color:rgba(255,255,255,.3);font-size:0.72rem;margin-top:0.2rem">{{ item.mrh_date or '—' }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    {% if drop_pct is not none %}
+      {% if status == 'ready' %}{% set tile_cls = 'g-card-green' %}{% set val_cls = 'neon-green' %}
+      {% elif drop_pct > 0.2 %}{% set tile_cls = 'g-card-red' %}{% set val_cls = 'neon-red' %}
+      {% else %}{% set tile_cls = '' %}{% set val_cls = 'neon-amber' %}{% endif %}
+    {% else %}{% set tile_cls = '' %}{% set val_cls = 'neon-white' %}{% endif %}
+    <div class="g-card {{ tile_cls }}">
+      <span class="g-label">Current Drop</span>
+      <div class="fs-3 fw-bold {{ val_cls }}" style="line-height:1.1">
+        {% if drop_pct is not none %}{{ "%.1f"|format(drop_pct * 100) }}%{% else %}—{% endif %}
+      </div>
+      <div style="color:rgba(255,255,255,.3);font-size:0.72rem;margin-top:0.2rem">from MRH</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="g-card {{ 'g-card-green' if status == 'ready' else '' }}">
+      <span class="g-label">Ready at</span>
+      <div class="fs-3 fw-bold {{ 'neon-green' if status == 'ready' else 'neon-white' }}" style="line-height:1.1">
+        {% if calc %}{{ fmt_usd(calc.ready_price_usd) }}{% else %}—{% endif %}
+      </div>
+      <div style="color:rgba(255,255,255,.3);font-size:0.72rem;margin-top:0.2rem">
+        {% if item.calculator_pct %}{{ item.calculator_pct // 2 }}% drop{% endif %}
+      </div>
+    </div>
+  </div>
+  {% if price_stats %}
+  <div class="col-6 col-md-2">
+    <div class="g-card">
+      <span class="g-label">5yr High</span>
+      <div class="fs-3 fw-bold neon-green" style="line-height:1.1">${{ "%.2f"|format(price_stats.high_5yr) }}</div>
+      <div style="color:rgba(255,255,255,.3);font-size:0.72rem;margin-top:0.2rem">{{ price_stats.high_5yr_date }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="g-card">
+      <span class="g-label">5yr Low</span>
+      <div class="fs-3 fw-bold neon-red" style="line-height:1.1">${{ "%.2f"|format(price_stats.low_5yr) }}</div>
+      {% if current_price and price_stats.high_5yr %}
+      {% set off_high = (1 - current_price / price_stats.high_5yr) * 100 %}
+      <div style="color:rgba(255,255,255,.3);font-size:0.72rem;margin-top:0.2rem">-{{ "%.1f"|format(off_high) }}% off high</div>
+      {% else %}
+      <div style="color:rgba(255,255,255,.3);font-size:0.72rem;margin-top:0.2rem">{{ price_stats.low_5yr_date }}</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Progress bar -->
+{% if drop_pct is not none and item.calculator_pct %}
+<div class="mb-4">
+  <div class="vax-track">
+    {% set fill_pct = [drop_pct / (item.calculator_pct / 200.0) * 100, 100] | min %}
+    <div class="vax-fill" style="width:{{ fill_pct | round }}%"></div>
+  </div>
+  <div class="d-flex justify-content-between mt-1" style="font-size:0.66rem;color:rgba(255,255,255,.28)">
+    <span>0%</span>
+    <span>{{ "%.1f"|format(drop_pct * 100) }}% of {{ item.calculator_pct }}% calculator</span>
+    <span>Ready: {{ item.calculator_pct // 2 }}% drop</span>
+  </div>
+</div>
+{% endif %}
+
+<!-- ═══ FUNDAMENTALS (compact single row) ══════════════════════ -->
+{% if stock %}
+<div class="mb-3">
+  {% set metrics = [
+    ('ROE',         stock.roe,               0.10, 'min', false),
+    ('ROI',         stock.roi,               0.10, 'min', false),
+    ('ROA',         stock.roa,               0.10, 'min', false),
+    ('EPS Yr',      stock.eps_growth_ttm,    0.10, 'min', false),
+    ('EPS Nxt',     stock.eps_next_yr_pct,   0.10, 'min', false),
+    ('EPS 5yr',     stock.eps_5yr_pct,       0.10, 'min', false),
+    ('PEG',         stock.peg_ratio,         1.0,  'max', true),
+    ('D/E',         stock.debt_equity,       0.4,  'max', true),
+    ('Inst %',      stock.institutional_pct, none, 'range', false),
+  ] %}
+  <div class="d-flex flex-wrap gap-2 align-items-stretch">
+    {% for label, val, thresh, direction, is_ratio in metrics %}
+      {% if val is none %}{% set tile_cls = '' %}
+      {% elif direction == 'range' %}{% set tile_cls = 'pass' if val >= 0.30 else 'fail' %}
+      {% elif direction == 'max' %}{% set tile_cls = 'pass' if val <= thresh else 'fail' %}
+      {% else %}{% set tile_cls = 'pass' if val >= thresh else 'fail' %}{% endif %}
+      <div class="fund-tile {{ tile_cls }}" style="flex:0 0 auto;min-width:68px;padding:.4rem .6rem">
+        <span class="g-label" style="font-size:0.52rem;margin-bottom:.1rem">{{ label }}</span>
+        {% if val is none %}
+          <div style="color:rgba(255,255,255,.22);font-size:.88rem;font-weight:700">N/A</div>
+        {% elif direction == 'range' %}
+          {% set passes = val >= 0.30 %}
+          <div class="fw-bold {{ 'neon-green' if passes else 'neon-red' }}" style="font-size:.88rem">{{ fmt_pct(val) }}</div>
+          <div style="font-size:.53rem" class="{{ 'neon-green' if passes else 'neon-red' }}">{{ '+' if (val-0.30)*100 >= 0 }}{{ "%.1f"|format((val-0.30)*100) }}pp</div>
+        {% elif is_ratio %}
+          {% set passes = val <= thresh if direction == 'max' else val >= thresh %}
+          {% set delta = (thresh - val) if direction == 'max' else (val - thresh) %}
+          <div class="fw-bold {{ 'neon-green' if passes else 'neon-red' }}" style="font-size:.88rem">{{ "%.2f"|format(val) }}</div>
+          <div style="font-size:.53rem" class="{{ 'neon-green' if delta >= 0 else 'neon-red' }}">{{ '+' if delta >= 0 }}{{ "%.2f"|format(delta) }}</div>
+        {% else %}
+          {% set passes = val >= thresh if direction == 'min' else val <= thresh %}
+          {% set dpp = (val - thresh)*100 if direction == 'min' else (thresh - val)*100 %}
+          <div class="fw-bold {{ 'neon-green' if passes else 'neon-red' }}" style="font-size:.88rem">{{ fmt_pct(val) }}</div>
+          <div style="font-size:.53rem" class="{{ 'neon-green' if dpp >= 0 else 'neon-red' }}">{{ '+' if dpp >= 0 }}{{ "%.1f"|format(dpp) }}pp</div>
+        {% endif %}
+      </div>
+    {% endfor %}
+    {% if stock.last_fundamental_check %}
+    <div style="align-self:center;font-size:0.58rem;color:rgba(255,255,255,.18);padding:.25rem .5rem;line-height:1.4">
+      last checked<br>{{ stock.last_fundamental_check[:10] }}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<!-- ═══ CHART + CYCLE ROW ════════════════════════════════════ -->
+<div class="row g-3 mb-4">
+
+  <!-- Price Chart (big) -->
+  <div class="col-lg-8">
+    <div class="h-100" style="border-radius:14px;overflow:hidden;background:rgba(6,8,14,0.9);border:1px solid rgba(255,255,255,.08);display:flex;flex-direction:column">
+      <div style="padding:.5rem .9rem;border-bottom:1px solid rgba(255,255,255,.06);display:flex;align-items:center;gap:.5rem;flex-shrink:0">
+        <span style="font-size:0.6rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.3)">Price Chart</span>
+        <div class="d-flex gap-1 ms-auto">
+          <button id="measure-btn" class="chart-period-btn" onclick="toggleMeasureMode()" title="Measure tool — click two points to see % change (shortcut: M)">
+            <i class="bi bi-rulers"></i>
+          </button>
+          <div style="width:1px;background:rgba(255,255,255,.1);margin:0 2px"></div>
+          <button class="chart-period-btn" data-pos-period="1m" onclick="setPosChartPeriod('1m')">1M</button>
+          <button class="chart-period-btn" data-pos-period="3m" onclick="setPosChartPeriod('3m')">3M</button>
+          <button class="chart-period-btn active" data-pos-period="1y" onclick="setPosChartPeriod('1y')">1Y</button>
+          <button class="chart-period-btn" data-pos-period="3y" onclick="setPosChartPeriod('3y')">3Y</button>
+          <button class="chart-period-btn" data-pos-period="5y" onclick="setPosChartPeriod('5y')">5Y</button>
+        </div>
+      </div>
+      <div id="pos-tv-chart-host" style="flex:1;min-height:360px"></div>
+      <div id="pos-chart-legend" style="font-size:.62rem;color:rgba(255,255,255,.32);padding:4px 10px 5px;border-top:1px solid rgba(255,255,255,.04);min-height:20px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex-shrink:0"></div>
+    </div>
+  </div>
+
+  <!-- Cycle Timing -->
+  <div class="col-lg-4">
+    {% if cycle_timing and cycle_timing.num_cycles > 0 %}
+    {% set ct = cycle_timing %}
+    <div class="g-card g-card-purple h-100">
+      <div class="sec-title">Cycle · {{ ct.num_cycles }} · DCA ≈ {{ ct.cost_basis_pct }}% MRH</div>
+      <div class="row g-1 mb-3 text-center">
+        <div class="col-4">
+          <span class="g-label" style="font-size:0.52rem">📉 MRH→Trough</span>
+          <div class="fw-bold neon-amber" style="font-size:1.6rem;line-height:1.1">{{ ct.avg_days_to_trough or '—' }}</div>
+          <div style="font-size:0.6rem;color:rgba(255,255,255,.28)">days avg</div>
+        </div>
+        <div class="col-4">
+          <span class="g-label" style="font-size:0.52rem">↩ Trough→B/E</span>
+          <div class="fw-bold neon-green" style="font-size:1.6rem;line-height:1.1">{{ ct.avg_days_to_breakeven or '—' }}</div>
+          <div style="font-size:0.6rem;color:rgba(255,255,255,.28)">days avg</div>
+        </div>
+        <div class="col-4">
+          <span class="g-label" style="font-size:0.52rem">📈 Trough→+20%</span>
+          <div class="fw-bold neon-green" style="font-size:1.6rem;line-height:1.1">{{ ct.avg_days_to_profit20 or '—' }}</div>
+          <div style="font-size:0.6rem;color:rgba(255,255,255,.28)">days avg</div>
+        </div>
+      </div>
+      <div style="border-top:1px solid rgba(255,255,255,.07);padding-top:0.7rem">
+        <table class="table table-sm mb-0 cycle-table" style="color:rgba(255,255,255,.62)">
+          <thead style="color:rgba(255,255,255,.28)">
+            <tr style="font-size:0.65rem">
+              <th class="border-0 ps-0" style="font-weight:500">Peak</th>
+              <th class="border-0 text-end" style="font-weight:500">Drop</th>
+              <th class="border-0 text-end" style="font-weight:500">→ Low</th>
+              <th class="border-0 text-end" style="font-weight:500">→ B/E</th>
+              <th class="border-0 text-end pe-0" style="font-weight:500">→ +20%</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for c in ct.cycles %}
+          <tr style="font-size:0.68rem">
+            <td class="border-0 ps-0 py-1">{{ c.mrh_date.strftime('%b %Y') if c.mrh_date else '—' }}</td>
+            <td class="border-0 text-end py-1 neon-red">-{{ "%.0f"|format(c.drop_pct) }}%</td>
+            <td class="border-0 text-end py-1">{{ c.days_to_trough or '—' }}d</td>
+            <td class="border-0 text-end py-1 {{ 'neon-green' if c.days_to_breakeven else '' }}">
+              {{ (c.days_to_breakeven|string + 'd') if c.days_to_breakeven else '…' }}
+            </td>
+            <td class="border-0 text-end py-1 pe-0 {{ 'neon-green' if c.days_to_profit20 else '' }}">
+              {{ (c.days_to_profit20|string + 'd') if c.days_to_profit20 else '…' }}
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% else %}
+    <div class="g-card h-100">
+      <div class="sec-title">Cycle Timing</div>
+      <div class="text-center py-4" style="color:rgba(255,255,255,.2);font-size:0.84rem">Not enough history to analyse cycles</div>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<!-- ═══ ACTION ROW ════════════════════════════════════════════ -->
+<div class="row g-3 mb-4">
+
+  <!-- Left: Override + Calculator -->
+  <div class="col-lg-7 d-flex flex-column">
+
+    <!-- Override Settings (collapsible) -->
+    <details class="mb-3">
+      <summary class="g-card" style="cursor:pointer;border-radius:14px;padding:0.75rem 1rem;display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:0.68rem;font-weight:700;letter-spacing:0.09em;text-transform:uppercase;color:rgba(255,255,255,.32)">
+          ⚙ Override Settings
+        </span>
+        <span style="font-size:0.68rem;color:rgba(255,255,255,.22)">
+          {{ item.num_troughs_found or 0 }} troughs ·
+          avg {{ "%.0f"|format((item.avg_historical_drop or 0)*100) }}% ·
+          {% if cycle_timing and cycle_timing.cycles %}
+            max {{ "%.0f"|format(cycle_timing.cycles | map(attribute='drop_pct') | max) }}% →
+          {% endif %}
+          <span class="{{ 'neon-green' if item.trough_confidence == 'high' else 'neon-amber' if item.trough_confidence == 'medium' else 'neon-red' if item.trough_confidence == 'low' else '' }}">{{ item.trough_confidence or '?' }}</span> confidence
+          → <span class="neon-cyan">{{ item.calculator_pct or '?' }}% calc</span>
+        </span>
+      </summary>
+      <div class="g-card" style="border-radius:0 0 14px 14px;border-top:1px solid rgba(255,255,255,.05);margin-top:-2px">
+        <div class="row g-2 mt-1">
+          <div class="col-md-6">
+            <form method="post" action="/position/{{ item.symbol }}/set-mrh" class="d-flex gap-2 flex-wrap">
+              <input type="number" name="mrh_price" class="form-control form-control-sm bg-dark text-white border-secondary"
+                     placeholder="Override MRH ($)" step="0.01" value="{{ item.mrh_price or '' }}" style="max-width:160px">
+              <input type="date" name="mrh_date" class="form-control form-control-sm bg-dark text-white border-secondary"
+                     value="{{ item.mrh_date or '' }}" title="Date of the actual high (optional)" style="max-width:150px">
+              <button type="submit" class="btn btn-sm btn-outline-warning">Set MRH</button>
+            </form>
+          </div>
+          <div class="col-md-6">
+            <form method="post" action="/position/{{ item.symbol }}/set-calculator" class="d-flex gap-2">
+              <select name="calculator_pct" class="form-select form-select-sm bg-dark text-white border-secondary">
+                {% for c in available_calcs %}
+                <option value="{{ c }}" {{ 'selected' if item.calculator_pct == c }}>{{ c }}% — entries to -{{ c }}%</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Set</button>
+            </form>
+          </div>
+        </div>
+        <div class="mt-2" style="font-size:0.68rem;color:rgba(255,255,255,.28)">
+          Calculator is auto-selected from historical drop depth: &lt;45% → 40%, 45–60% → 50%, 60–75% → 70%, 75–85% → 80%, 85%+ → 90%
+        </div>
+      </div>
+    </details>
+
+    <!-- Calculator table -->
+    {% if calc %}
+    <div class="g-card flex-grow-1" style="padding:0;overflow:hidden">
+      <div style="padding:0.85rem 1.1rem;border-bottom:1px solid rgba(255,255,255,.07);display:flex;justify-content:space-between;align-items:center">
+        <span style="font-weight:700;font-size:0.88rem">
+          <span class="neon-green">{{ calc.calculator_pct }}% Calculator</span>
+          <span style="color:rgba(255,255,255,.32);margin-left:0.5rem;font-weight:400">MRH: {{ fmt_usd(calc.mrh_price) }}</span>
+        </span>
+        <span style="font-size:0.7rem;color:rgba(255,255,255,.28)">GBP/USD {{ "%.4f"|format(fx_rate) }}</span>
+      </div>
+      <table class="table mb-0" style="color:rgba(255,255,255,.8)">
+        <thead style="background:rgba(255,255,255,.025)">
+          <tr style="font-size:0.68rem;text-transform:uppercase;letter-spacing:.07em;color:rgba(255,255,255,.32)">
+            <th style="border:0;padding:.55rem 1rem">Drop</th>
+            <th style="border:0;padding:.55rem .75rem">Entry Price</th>
+            <th style="border:0;padding:.55rem .75rem">Alloc</th>
+            <th style="border:0;padding:.55rem .75rem">GBP</th>
+            <th style="border:0;padding:.55rem .75rem">Shares</th>
+            <th style="border:0;padding:.55rem 1rem">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% set trig_gbp = namespace(v=0) %}
+        {% set trig_shares = namespace(v=0) %}
+        {% set trig_count = namespace(v=0) %}
+        {% for entry in calc.entries %}
+        {% set triggered = current_price and entry.entry_price_usd >= current_price and not entry.filled %}
+        {% if triggered %}
+          {% set trig_gbp.v = trig_gbp.v + entry.alloc_gbp %}
+          {% set trig_shares.v = trig_shares.v + entry.shares %}
+          {% set trig_count.v = trig_count.v + 1 %}
+        {% endif %}
+        <tr style="border-bottom:1px solid rgba(255,255,255,.04);{{ 'background:rgba(0,255,136,.035)' if entry.filled else ('background:rgba(255,170,0,.03)' if triggered else '') }}">
+          <td style="padding:.6rem 1rem;border:0">
+            <span class="fw-bold {{ 'neon-green' if entry.filled else ('neon-amber' if triggered else '') }}">-{{ entry.level_pct }}</span>
+          </td>
+          <td style="padding:.6rem .75rem;border:0">
+            <span class="{{ 'neon-green' if entry.filled else ('neon-amber' if triggered else '') }}">{{ fmt_usd(entry.entry_price_usd) }}</span>
+            {% if triggered %}
+              <i class="bi bi-arrow-left-circle-fill ms-1" style="color:#ffc107;font-size:.72rem"></i>
+            {% endif %}
+          </td>
+          <td style="padding:.6rem .75rem;border:0;color:rgba(255,255,255,.45)">{{ "%.1f"|format(entry.alloc_pct) }}%</td>
+          <td style="padding:.6rem .75rem;border:0;{{ 'color:#ffc107' if triggered else '' }}">{{ fmt_gbp(entry.alloc_gbp) }}</td>
+          <td style="padding:.6rem .75rem;border:0;{{ 'color:#ffc107' if triggered else 'color:rgba(255,255,255,.62)' }}">{{ entry.shares }}</td>
+          <td style="padding:.6rem 1rem;border:0">
+            {% if entry.filled %}
+              <span style="font-size:0.68rem;padding:2px 8px;border-radius:50px;background:rgba(0,255,136,.14);border:1px solid rgba(0,255,136,.4);color:#00ff88">✓ Filled</span>
+            {% elif triggered %}
+              <span style="font-size:0.68rem;padding:2px 8px;border-radius:50px;background:rgba(255,193,7,.12);border:1px solid rgba(255,193,7,.45);color:#ffc107">⚡ Buy</span>
+            {% else %}
+              <span style="font-size:0.68rem;padding:2px 8px;border-radius:50px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.35)">Pending</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        {% if trig_count.v > 1 %}
+        <tr style="border-top:2px solid rgba(255,193,7,.35);background:rgba(255,193,7,.06)">
+          <td colspan="2" style="padding:.65rem 1rem;border:0;font-size:0.72rem;font-weight:600;color:#ffc107">
+            ⚡ {{ trig_count.v }} levels triggered — buy now
+          </td>
+          <td style="border:0"></td>
+          <td style="padding:.65rem .75rem;border:0;font-weight:700;color:#ffc107">{{ fmt_gbp(trig_gbp.v) }}</td>
+          <td style="padding:.65rem .75rem;border:0;font-weight:700;color:#ffc107">
+            {% if current_price and current_price > 0 %}
+              {{ "%.2f"|format(trig_gbp.v * fx_rate / current_price) }}
+              <span style="font-size:0.6rem;color:rgba(255,193,7,.5);display:block;font-weight:400;line-height:1.2">at {{ fmt_usd(current_price) }}</span>
+            {% else %}
+              {{ "%.2f"|format(trig_shares.v) }}
+            {% endif %}
+          </td>
+          <td style="border:0"></td>
+        </tr>
+        {% endif %}
+        <tr style="border-top:1px solid rgba(255,255,255,.1)">
+          <td colspan="3" style="padding:.6rem 1rem;border:0;font-size:0.72rem;color:rgba(255,255,255,.28)">Total allocation</td>
+          <td style="padding:.6rem .75rem;border:0;font-weight:700" class="neon-cyan">{{ fmt_gbp(per_stock_gbp) }}</td>
+          <td colspan="2" style="border:0"></td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="g-card text-center py-4">
+      <i class="bi bi-calculator fs-2 d-block mb-2" style="color:rgba(255,255,255,.18)"></i>
+      <div style="color:rgba(255,255,255,.32);font-size:0.84rem">No MRH set — calculator appears once a Most Recent High is detected.</div>
+      <button class="btn btn-sm btn-outline-secondary mt-2" onclick="triggerStockScan('{{ item.symbol }}')">Analyse Now</button>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Right: Log Entry + Position Summary + Logged Entries -->
+  <div class="col-lg-5 d-flex flex-column gap-3">
+
+    <!-- Log Entry -->
+    <div class="g-card g-card-green">
+      <div class="sec-title">Log an Entry</div>
+      <form method="post" action="/position/{{ item.symbol }}/add-entry" id="log-entry-form">
+        <input type="hidden" name="account_id" value="{{ active_account.id }}">
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Entry Level</label>
+            <select name="entry_level" id="le-level" class="form-select form-select-sm bg-dark text-white border-secondary">
+              {% if calc %}
+                {% for entry in calc.entries %}
+                <option value="{{ entry.level }}"
+                        data-price="{{ entry.entry_price_usd }}"
+                        data-gbp="{{ entry.alloc_gbp }}"
+                        {{ 'disabled' if entry.filled }}>
+                  -{{ entry.level_pct }} ({{ fmt_usd(entry.entry_price_usd) }}){{ ' ✓' if entry.filled }}
+                </option>
+                {% endfor %}
+              {% else %}
+                <option value="-0.20">-20%</option>
+                <option value="-0.30">-30%</option>
+                <option value="-0.40">-40%</option>
+                <option value="-0.50">-50%</option>
+              {% endif %}
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Date</label>
+            <input type="date" name="entry_date" class="form-control form-control-sm bg-dark text-white border-secondary"
+                   value="{{ now().strftime('%Y-%m-%d') }}">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Price Paid (USD)</label>
+            <input type="number" name="entry_price_usd" id="le-price"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   placeholder="e.g. 95.40" step="0.01" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Amount (GBP)</label>
+            <input type="number" name="amount_gbp" id="le-gbp"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   placeholder="e.g. 1250.00" step="0.01" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted d-flex justify-content-between" style="font-size:0.7rem">
+              <span>Shares Bought</span>
+              <span id="le-shares-hint" style="color:rgba(0,255,136,.5);font-size:0.65rem"></span>
+            </label>
+            <input type="number" name="shares_bought" id="le-shares"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   placeholder="auto-calculated" step="0.001" required>
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">FX Rate</label>
+            <input type="number" name="fx_rate" id="le-fx"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   value="{{ "%.4f"|format(fx_rate) }}" step="0.0001" required>
+          </div>
+          <div class="col-12">
+            <input type="text" name="notes" class="form-control form-control-sm bg-dark text-white border-secondary"
+                   placeholder="Notes (optional)">
+          </div>
+          <div class="col-12">
+            <button type="submit" class="btn btn-sm btn-vax w-100" style="box-shadow:0 0 14px rgba(0,230,118,.3)">
+              <i class="bi bi-plus-circle me-1"></i>Log Entry
+            </button>
+          </div>
+        </div>
+      </form>
+      <script>
+      (function() {
+        const sel    = document.getElementById('le-level');
+        const price  = document.getElementById('le-price');
+        const gbp    = document.getElementById('le-gbp');
+        const shares = document.getElementById('le-shares');
+        const fx     = document.getElementById('le-fx');
+        const hint   = document.getElementById('le-shares-hint');
+
+        function calcShares() {
+          const p = parseFloat(price.value);
+          const g = parseFloat(gbp.value);
+          const f = parseFloat(fx.value);
+          if (p > 0 && g > 0 && f > 0) {
+            const s = (g * f) / p;
+            shares.value = s.toFixed(3);
+            hint.textContent = 'auto';
+          }
+        }
+
+        function onLevelChange() {
+          const opt = sel.options[sel.selectedIndex];
+          const p = opt.dataset.price;
+          const g = opt.dataset.gbp;
+          if (p) price.value = parseFloat(p).toFixed(2);
+          if (g) gbp.value   = parseFloat(g).toFixed(2);
+          calcShares();
+        }
+
+        sel.addEventListener('change', onLevelChange);
+        price.addEventListener('input', calcShares);
+        gbp.addEventListener('input', calcShares);
+        fx.addEventListener('input', calcShares);
+        shares.addEventListener('input', function() { hint.textContent = ''; });
+
+        // Pre-fill on load
+        onLevelChange();
+      })();
+      </script>
+    </div>
+
+    <!-- Position Summary -->
+    {% if summary %}
+    <div class="g-card">
+      <div class="sec-title">Position Summary</div>
+      <div class="row g-2 mb-3">
+        <div class="col-6">
+          <span class="g-label">Total Shares</span>
+          <div class="fw-bold neon-white">{{ summary.total_shares }}</div>
+        </div>
+        <div class="col-6">
+          <span class="g-label">Avg Entry Price</span>
+          <div class="fw-bold neon-amber">{{ fmt_usd(summary.avg_price_usd) }}</div>
+        </div>
+        <div class="col-6">
+          <span class="g-label">Invested (GBP)</span>
+          <div class="fw-bold neon-cyan">{{ fmt_gbp(summary.total_gbp_invested) }}</div>
+        </div>
+        <div class="col-6">
+          <span class="g-label">Entries Filled</span>
+          <div class="fw-bold neon-white">{{ summary.num_entries_filled }}</div>
+        </div>
+      </div>
+      <div style="border-top:1px solid rgba(255,255,255,.07);padding-top:0.75rem">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="g-label" style="display:inline">Exit Targets</span>
+          {% if current_price and summary.avg_price_usd %}
+          {% set pnl = (current_price - summary.avg_price_usd) / summary.avg_price_usd * 100 %}
+          <span style="font-size:0.72rem" class="{{ 'neon-green' if pnl >= 0 else 'neon-red' }}">
+            Now: {{ '+' if pnl >= 0 }}{{ "%.1f"|format(pnl) }}%
+          </span>
+          {% endif %}
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          {% for t in summary.exit_targets %}
+          {% set hit = current_price and current_price >= t.price_usd %}
+          <div class="flex-fill text-center" style="min-width:55px;padding:0.4rem 0.4rem;border-radius:8px;{{ 'background:rgba(0,255,136,.1);border:1px solid rgba(0,255,136,.3)' if hit else 'background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)' }}">
+            <div style="font-size:0.62rem;color:rgba(255,255,255,.35)">{{ t.label }}</div>
+            <div class="{{ 'neon-green' if hit else '' }}" style="font-size:0.8rem;font-weight:700">${{ "%.0f"|format(t.price_usd) }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Logged Entries -->
+    {% if positions %}
+    <div class="g-card" style="padding:0;overflow:hidden">
+      <div style="padding:0.7rem 1rem;border-bottom:1px solid rgba(255,255,255,.07)">
+        <div class="sec-title mb-0">Logged Entries</div>
+      </div>
+      <table class="table table-sm mb-0" style="color:rgba(255,255,255,.7)">
+        <thead style="font-size:0.65rem;color:rgba(255,255,255,.28)">
+          <tr>
+            <th style="padding:.45rem 1rem;border:0">Level</th>
+            <th style="border:0">Price</th>
+            <th style="border:0">Shares</th>
+            <th style="border:0">GBP</th>
+            <th style="border:0">Date</th>
+            <th style="border:0"></th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for p in positions %}
+        <tr style="border-bottom:1px solid rgba(255,255,255,.04)">
+          <td style="padding:.45rem 1rem;border:0" class="neon-green fw-bold">-{{ "%.0f"|format((p.entry_level|abs)*100) }}%</td>
+          <td style="border:0;font-size:0.8rem">${{ "%.2f"|format(p.entry_price_usd) }}</td>
+          <td style="border:0;font-size:0.8rem">{{ p.shares_bought }}</td>
+          <td style="border:0;font-size:0.8rem">{{ fmt_gbp(p.amount_gbp) }}</td>
+          <td style="border:0;font-size:0.68rem;color:rgba(255,255,255,.32)">{{ p.entry_date }}</td>
+          <td style="border:0;padding:.35rem .75rem">
+            <form method="post" action="/position/{{ item.symbol }}/delete-entry/{{ p.id }}" style="margin:0">
+              <button type="submit" class="btn btn-sm py-0 px-1" style="color:rgba(255,68,100,.45);font-size:0.72rem"
+                      onclick="return confirm('Delete this entry?')">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+
+<!-- ═══ RECENT NEWS ════════════════════════════════════════════ -->
+{% if recent_news %}
+<div class="mb-4">
+  <div class="sec-title">Recent News</div>
+  <div class="row g-2 mt-1">
+    {% for article in recent_news %}
+    <div class="col-md-6">
+      <a href="{{ article.url }}" target="_blank" rel="noopener" class="news-card">
+        <div style="font-size:0.82rem;font-weight:600;color:rgba(255,255,255,.88);line-height:1.45;margin-bottom:0.35rem">{{ article.title }}</div>
+        <div style="font-size:0.67rem;color:rgba(255,255,255,.32)">
+          {% if article.source %}<span style="color:rgba(0,212,255,.6)">{{ article.source }}</span> · {% endif %}{{ article.published }}
+        </div>
+      </a>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+(function() {
+  'use strict';
+  const SYMBOL = {{ item.symbol | tojson }};
+  let posLwChart      = null;
+  let posActivePeriod = '1y';
+
+  // ── Measure tool state ───────────────────────────────────────
+  let _measureMode   = false;
+  let _measureAnchor = null;  // {price, time}
+  let _measureLocked = false;
+  let _measureTip    = null;  // tooltip DOM element (created once)
+  let _staticLegend  = '';    // saved legend HTML to restore on crosshair leave
+
+  window.toggleMeasureMode = function() {
+    _measureMode = !_measureMode;
+    _measureAnchor = null;
+    _measureLocked = false;
+    if (_measureTip) _measureTip.style.display = 'none';
+    const btn = document.getElementById('measure-btn');
+    if (btn) {
+      btn.style.background    = _measureMode ? 'rgba(0,212,255,.18)' : '';
+      btn.style.borderColor   = _measureMode ? 'rgba(0,212,255,.55)' : '';
+      btn.style.color         = _measureMode ? '#00d4ff' : '';
+      btn.style.boxShadow     = _measureMode ? '0 0 10px rgba(0,212,255,.2)' : '';
+    }
+    const host = document.getElementById('pos-tv-chart-host');
+    if (host) host.style.cursor = _measureMode ? 'crosshair' : '';
+  };
+
+  // M key toggles measure mode
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      if (_measureMode) {
+        _measureAnchor = null;
+        _measureLocked = false;
+        if (_measureTip) _measureTip.style.display = 'none';
+      }
+    } else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey &&
+               !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) {
+      toggleMeasureMode();
+    }
+  });
+
+  window.setPosChartPeriod = function(period) {
+    posActivePeriod = period;
+    document.querySelectorAll('[data-pos-period]').forEach(b =>
+      b.classList.toggle('active', b.dataset.posPeriod === period));
+    _loadPosChart(period);
+  };
+
+  async function _loadPosChart(period) {
+    const host = document.getElementById('pos-tv-chart-host');
+    if (!host) return;
+    host.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#4a5568;font-size:.75rem"><i class="bi bi-arrow-repeat" style="animation:spin 1s linear infinite;margin-right:5px"></i>Loading…</div>';
+    document.getElementById('pos-chart-legend').innerHTML = '';
+
+    let data;
+    try {
+      const r = await fetch(`/api/chart/${SYMBOL}?period=${period}`);
+      data = await r.json();
+    } catch(e) {
+      host.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#ff4081;font-size:.75rem">Failed to load chart</div>';
+      return;
+    }
+
+    if (!data.ohlcv || !data.ohlcv.length) {
+      host.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#6e7a8a;font-size:.75rem">No data</div>';
+      return;
+    }
+
+    if (posLwChart) { try { posLwChart.remove(); } catch(e) {} posLwChart = null; }
+    host.innerHTML = '';
+
+    posLwChart = LightweightCharts.createChart(host, {
+      width:  host.clientWidth  || 500,
+      height: host.clientHeight || 280,
+      layout: { background: { type:'solid', color:'#06080e' }, textColor:'#6e7a8a', fontSize:10 },
+      grid:   { vertLines:{ color:'rgba(255,255,255,0.03)' }, horzLines:{ color:'rgba(255,255,255,0.04)' } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      rightPriceScale: { borderColor:'rgba(255,255,255,0.08)', scaleMargins:{ top:0.08, bottom:0.22 } },
+      timeScale: { borderColor:'rgba(255,255,255,0.08)', timeVisible:true, secondsVisible:false },
+      handleScroll: true, handleScale: true,
+    });
+
+    const candleSeries = posLwChart.addCandlestickSeries({
+      upColor:'#00e676', downColor:'#ff4081', borderVisible:false,
+      wickUpColor:'#00b050', wickDownColor:'#c62828',
+    });
+    candleSeries.setData(data.ohlcv);
+
+    const volSeries = posLwChart.addHistogramSeries({
+      color:'rgba(68,138,255,0.25)', priceFormat:{ type:'volume' }, priceScaleId:'volume',
+      scaleMargins:{ top:0.82, bottom:0 },
+    });
+    volSeries.setData(data.ohlcv.map(c => ({
+      time: c.time, value: c.volume,
+      color: c.close >= c.open ? 'rgba(0,230,118,0.18)' : 'rgba(255,64,129,0.18)',
+    })));
+
+    const LS = LightweightCharts.LineStyle;
+    const styleMap = { solid:LS.Solid, dashed:LS.Dashed, dotted:LS.Dotted };
+    if (data.lines && data.lines.length) {
+      data.lines.forEach(l => candleSeries.createPriceLine({
+        price:l.price, color:l.color, lineWidth:l.width||1,
+        lineStyle:styleMap[l.style]??LS.Solid, axisLabelVisible:true, title:l.label||'',
+      }));
+    }
+    if (data.sr_lines && data.sr_lines.length) {
+      data.sr_lines.forEach(l => candleSeries.createPriceLine({
+        price:l.price, color:l.color||'rgba(139,92,246,0.45)', lineWidth:1,
+        lineStyle:LS.Solid, axisLabelVisible:false, title:'',
+      }));
+    }
+    if (data.trendlines && data.trendlines.length) {
+      data.trendlines.forEach(tl => {
+        const ts = posLwChart.addLineSeries({
+          color:tl.color||'#8b5cf6', lineWidth:tl.width||1, lineStyle:LS.Solid,
+          priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false,
+        });
+        ts.setData(tl.points);
+      });
+    }
+
+    posLwChart.timeScale().fitContent();
+
+    const legend = [];
+    if (data.mrh_price) legend.push(`<span style="color:#ffc107">▬ MRH $${data.mrh_price.toFixed(2)}</span>`);
+    if (data.avg_price) legend.push(`<span style="color:#00e5ff">▬ Avg $${data.avg_price.toFixed(2)}</span>`);
+    (data.lines||[]).filter(l=>l.label&&l.label.startsWith('-')).forEach(l =>
+      legend.push(`<span style="color:${l.color}">– ${l.label} $${l.price.toFixed(2)}</span>`));
+    (data.lines||[]).filter(l=>l.label&&l.label.startsWith('+')).forEach(l =>
+      legend.push(`<span style="color:rgba(0,229,255,0.7)">· ${l.label} $${l.price.toFixed(2)}</span>`));
+    _staticLegend = legend.join('<span style="color:#2d3748;margin:0 5px">|</span>');
+    document.getElementById('pos-chart-legend').innerHTML = _staticLegend;
+
+    // ── Measure tooltip (create once, reuse across reloads) ───
+    host.style.position = 'relative';
+    if (!_measureTip) {
+      _measureTip = document.createElement('div');
+      _measureTip.style.cssText = [
+        'position:absolute;display:none;pointer-events:none;z-index:200',
+        'background:rgba(8,12,22,.97);border:1px solid rgba(0,212,255,.4)',
+        'border-radius:9px;padding:.55rem .85rem;font-size:.72rem',
+        'min-width:170px;box-shadow:0 0 20px rgba(0,212,255,.15)',
+        'line-height:1.6'
+      ].join(';');
+    }
+    if (!host.contains(_measureTip)) host.appendChild(_measureTip);
+    _measureAnchor = null;
+    _measureLocked = false;
+    _measureTip.style.display = 'none';
+
+    // ── OHLCV crosshair legend ────────────────────────────────
+    posLwChart.subscribeCrosshairMove(function(param) {
+      const legendEl = document.getElementById('pos-chart-legend');
+      if (!legendEl) return;
+
+      if (!param.time) {
+        legendEl.innerHTML = _staticLegend;
+        if (!_measureLocked && _measureTip) _measureTip.style.display = 'none';
+        return;
+      }
+
+      const bar = param.seriesData && param.seriesData.get(candleSeries);
+      if (bar) {
+        const up = bar.close >= bar.open;
+        const c  = up ? '#00e676' : '#ff4081';
+        const sep = '<span style="color:#2d3748;margin:0 4px">·</span>';
+        legendEl.innerHTML = [
+          `<span style="color:rgba(255,255,255,.32);margin-right:6px">${param.time}</span>`,
+          `<span style="color:#666">O</span><span style="color:${c}"> ${bar.open.toFixed(2)}</span>`,
+          sep,
+          `<span style="color:#666">H</span><span style="color:${c}"> ${bar.high.toFixed(2)}</span>`,
+          sep,
+          `<span style="color:#666">L</span><span style="color:${c}"> ${bar.low.toFixed(2)}</span>`,
+          sep,
+          `<span style="color:#666">C</span><span style="color:${c}"> ${bar.close.toFixed(2)}</span>`,
+        ].join('');
+      }
+
+      // Measure tooltip update
+      if (_measureMode && _measureAnchor && !_measureLocked && param.point) {
+        const price = candleSeries.coordinateToPrice(param.point.y);
+        if (price == null) return;
+        const diff   = price - _measureAnchor.price;
+        const pct    = (diff / _measureAnchor.price) * 100;
+        const isPos  = diff >= 0;
+        const col    = isPos ? '#00ff88' : '#ff4466';
+        // param.time is a Unix timestamp (seconds); convert to readable date
+        const fmtTs  = ts => { const d = new Date(ts * 1000); return d.toISOString().slice(0,10); };
+        const aDate  = new Date(_measureAnchor.time * 1000);
+        const cDate  = new Date(param.time * 1000);
+        const days   = Math.abs(Math.round((cDate - aDate) / 86400000));
+        _measureTip.innerHTML = [
+          `<div style="color:rgba(255,255,255,.32);font-size:.64rem;margin-bottom:.25rem">${fmtTs(_measureAnchor.time)} → ${fmtTs(param.time)}</div>`,
+          `<div>From <span style="color:#ffc107;font-weight:600">$${_measureAnchor.price.toFixed(2)}</span> → <span style="color:#00d4ff;font-weight:600">$${price.toFixed(2)}</span></div>`,
+          `<div style="margin-top:.25rem">`,
+          `<span style="color:${col};font-weight:700;font-size:.88rem">${isPos?'+':''}${pct.toFixed(2)}%</span>`,
+          `<span style="color:${col};margin-left:.5rem">${isPos?'+':''}$${diff.toFixed(2)}</span>`,
+          `</div>`,
+          `<div style="color:rgba(255,255,255,.28);font-size:.64rem;margin-top:.2rem">${days} day${days===1?'':'s'}</div>`,
+          `<div style="color:rgba(0,212,255,.4);font-size:.6rem;margin-top:.35rem">Click to lock · ESC to clear</div>`,
+        ].join('');
+        const lx = param.point.x + 15;
+        const ly = param.point.y - 10;
+        _measureTip.style.left = (lx + 185 > host.clientWidth ? lx - 200 : lx) + 'px';
+        _measureTip.style.top  = Math.max(0, Math.min(ly, host.clientHeight - 150)) + 'px';
+        _measureTip.style.display = 'block';
+      }
+    });
+
+    // ── Measure click handler ─────────────────────────────────
+    posLwChart.subscribeClick(function(param) {
+      if (!_measureMode || !param.point) return;
+      const price = candleSeries.coordinateToPrice(param.point.y);
+      if (price == null) return;
+
+      if (!_measureAnchor) {
+        // First click: set anchor — show a small tip so user knows to move cursor
+        _measureAnchor = { price, time: param.time };
+        _measureLocked = false;
+        if (_measureTip) {
+          const fmtTs = ts => new Date(ts * 1000).toISOString().slice(0,10);
+          _measureTip.innerHTML = [
+            `<div style="color:rgba(255,255,255,.32);font-size:.64rem;margin-bottom:.2rem">Anchor set — move cursor to measure</div>`,
+            `<div style="color:#ffc107;font-weight:600">$${price.toFixed(2)}</div>`,
+            `<div style="color:rgba(255,255,255,.28);font-size:.64rem">${fmtTs(param.time)}</div>`,
+          ].join('');
+          _measureTip.style.left = (param.point.x + 15) + 'px';
+          _measureTip.style.top  = Math.max(0, param.point.y - 10) + 'px';
+          _measureTip.style.display = 'block';
+        }
+      } else if (!_measureLocked) {
+        // Second click: lock measurement
+        _measureLocked = true;
+        if (_measureTip) {
+          _measureTip.style.borderColor = 'rgba(0,212,255,.7)';
+          // Replace footer hint
+          _measureTip.innerHTML = _measureTip.innerHTML.replace(
+            'Click to lock · ESC to clear', 'ESC to clear');
+        }
+      } else {
+        // Third click: reset
+        _measureAnchor = null;
+        _measureLocked = false;
+        if (_measureTip) {
+          _measureTip.style.display = 'none';
+          _measureTip.style.borderColor = 'rgba(0,212,255,.4)';
+        }
+      }
+    });
+  }
+
+  // Spin animation
+  const style = document.createElement('style');
+  style.textContent = '@keyframes spin { to { transform:rotate(360deg); } }';
+  document.head.appendChild(style);
+
+  // Auto-resize chart when window resizes
+  window.addEventListener('resize', () => {
+    const host = document.getElementById('pos-tv-chart-host');
+    if (posLwChart && host) posLwChart.applyOptions({ width:host.clientWidth });
+  });
+
+  // Load on page ready
+  document.addEventListener('DOMContentLoaded', () => _loadPosChart(posActivePeriod));
+  if (document.readyState !== 'loading') _loadPosChart(posActivePeriod);
+})();
+</script>
+{% endblock %}
