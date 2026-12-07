@@ -406,20 +406,29 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
 
     positions = db.get_positions(symbol, account_id=active_account["id"])
 
-    # Group entries by the MRH they were traded off (mrh_used only — no fallback
-    # to the current stock MRH, since this page is a factual personal record)
-    mrh_map: dict = {}  # {mrh_price_or_None: [entry, ...]}
+    # Group entries by the MRH they were traded off.
+    # Entries with no mrh_used recorded fall back to the current stock MRH so the
+    # plan page is immediately useful — the template flags these as "estimated".
+    mrh_map: dict = {}  # {mrh_price: ([entry, ...], is_estimated)}
     for p in positions:
         mrh = p.get("mrh_used") or None
+        estimated = False
         if mrh:
             mrh = round(float(mrh), 2)
+        elif current_mrh:
+            mrh = round(float(current_mrh), 2)
+            estimated = True
         key = mrh
-        mrh_map.setdefault(key, []).append(p)
+        if key not in mrh_map:
+            mrh_map[key] = {"entries": [], "estimated": estimated}
+        mrh_map[key]["entries"].append(p)
 
-    # Build a plan for each unique MRH, sorted descending (oldest MRH first = highest price)
+    # Build a plan for each unique MRH, sorted descending (highest MRH first)
     mrh_plans = []
     for mrh_key in sorted(mrh_map.keys(), key=lambda x: (x is None, -(x or 0))):
-        entries = mrh_map[mrh_key]
+        group = mrh_map[mrh_key]
+        entries = group["entries"]
+        estimated = group["estimated"]
         calc = None
         if mrh_key:
             try:
@@ -431,7 +440,6 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
                     fx_rate=fx,
                 )
                 # Match each logged entry to its nearest calc level (no tolerance limit).
-                # Initialise all to unmatched.
                 for ce in calc["entries"]:
                     ce["logged"] = None
 
@@ -444,7 +452,6 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
                             best_dist = dist
                             best_ce = ce
                     if best_ce is not None:
-                        # Keep the entry that is closest to this level
                         existing = best_ce.get("logged")
                         existing_dist = (
                             abs(existing["entry_level"] - best_ce["level"]) if existing else 999
@@ -452,7 +459,6 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
                         if best_dist <= existing_dist:
                             best_ce["logged"] = e
 
-                # Annotate matched entries with their actual drop % from this MRH
                 for ce in calc["entries"]:
                     if ce["logged"] and mrh_key:
                         ce["logged"]["actual_drop_pct"] = round(
@@ -465,6 +471,7 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
             "mrh_price": mrh_key,
             "calc": calc,
             "entries": entries,
+            "estimated": estimated,
         })
 
     summary = analysis.compute_position_summary(positions)
