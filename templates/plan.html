@@ -186,20 +186,23 @@
   {# --- Table --- #}
   {% if calc and mrh %}
   {#
-    Show the DCA schedule from the user's OWN MRH for reference.
-    "Expected Price" = what the calc says the level should be.
-    "Your Price" / "Shares" / "GBP" are facts from logged entries.
-    Rows without a matched entry are grayed out as reference only.
+    Unified table: ALL calculator levels from the user's OWN MRH.
+
+    FILLED rows  → actual facts (price paid, shares, GBP, real drop %) in colour.
+    UNFILLED rows → plan figures (expected price, GBP alloc, shares) in grey.
+                    These show what you'd still buy from this MRH.
   #}
   <table class="plan-tbl">
     <thead>
       <tr>
         <th>Level</th>
-        <th>Expected Price<br><span style="font-weight:400;text-transform:none;letter-spacing:0;font-size:.58rem;color:rgba(255,255,255,.18)">from your MRH</span></th>
-        <th>Your Price Paid</th>
-        <th>Shares Bought</th>
-        <th>GBP Invested</th>
-        <th>Actual Drop from MRH</th>
+        <th>Price from MRH</th>
+        <th>GBP Alloc</th>
+        <th>Plan Shares</th>
+        <th style="border-left:1px solid rgba(255,255,255,.07);padding-left:1.2rem">Your Price Paid</th>
+        <th>Your Shares</th>
+        <th>Your GBP</th>
+        <th>Actual Drop</th>
         <th>Date</th>
         <th></th>
       </tr>
@@ -209,19 +212,36 @@
     {% set logged = ce.logged %}
     <tr class="{{ 'row-filled' if logged else 'row-pending' }}"
         id="plan-view-{{ logged.id if logged else ('ce-' + ce.level_pct) }}">
+
+      {# Level % #}
       <td>
         <span class="fw-bold {{ 'neon-green' if logged else '' }}"
-              style="{{ 'color:rgba(255,255,255,.25)' if not logged }}">
+              style="{{ 'color:rgba(255,255,255,.3)' if not logged }}">
           -{{ ce.level_pct }}
         </span>
       </td>
-      <td style="{{ 'color:rgba(255,255,255,.25)' if not logged }}">
+
+      {# Plan columns — always visible (grey when unfilled) #}
+      <td style="{{ 'color:rgba(255,255,255,.3)' if not logged else 'color:rgba(255,255,255,.45)' }}">
         ${{ "%.2f"|format(ce.entry_price_usd) }}
       </td>
+      <td style="{{ 'color:rgba(255,255,255,.22)' if not logged else 'color:rgba(255,255,255,.35)' }}">
+        {{ fmt_gbp(ce.alloc_gbp) }}
+      </td>
+      <td style="{{ 'color:rgba(255,255,255,.22)' if not logged else 'color:rgba(255,255,255,.35)' }}">
+        {{ ce.shares }}
+      </td>
 
+      {# Divider cell #}
+      <td style="border-left:1px solid rgba(255,255,255,.07);padding-left:1.2rem;
+                 {{ 'color:rgba(255,255,255,.18)' if not logged }}">
+        {% if logged %}
+        <span class="fact neon-green">${{ "%.2f"|format(logged.entry_price_usd) }}</span>
+        {% else %}—{% endif %}
+      </td>
+
+      {# Your actual entry — facts #}
       {% if logged %}
-      {# FACTS — the actual entry #}
-      <td class="fact neon-green">${{ "%.2f"|format(logged.entry_price_usd) }}</td>
       <td class="fact" style="color:#e8eaf0">{{ logged.shares_bought }}</td>
       <td class="fact neon-cyan">{{ fmt_gbp(logged.amount_gbp) }}</td>
       <td>
@@ -244,8 +264,7 @@
         </div>
       </td>
       {% else %}
-      {# No entry at this level — reference row only #}
-      <td colspan="5" style="color:rgba(255,255,255,.18);font-size:.78rem">—</td>
+      <td colspan="3" style="color:rgba(255,255,255,.18);font-size:.78rem">—</td>
       <td></td>
       {% endif %}
     </tr>
