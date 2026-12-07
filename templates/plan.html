@@ -236,7 +236,7 @@
     <tbody>
 
     {% for ce in calc.entries %}
-    {% set level_abs = ce.level_pct | int %}
+    {% set level_abs = (ce.level | abs) * 100 %}
     {% set entry_abs = ns.avg_drop | abs %}
 
     {# Insert entry benchmark row before the first remaining level #}
