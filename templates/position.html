@@ -635,9 +635,21 @@ details > summary::-webkit-details-marker { display:none; }
                    class="form-control form-control-sm bg-dark text-white border-secondary"
                    value="{{ "%.4f"|format(fx_rate) }}" step="0.0001" required>
           </div>
-          <div class="col-12">
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">
+              MRH Used ($)
+              <span style="color:rgba(255,255,255,.25);font-size:0.62rem"> — your MRH at time of entry</span>
+            </label>
+            <input type="number" name="mrh_used" id="le-mrh"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   placeholder="{{ "%.2f"|format(item.mrh_price) if item.mrh_price else 'e.g. 243.37' }}"
+                   step="0.01" min="0"
+                   value="{{ "%.2f"|format(item.mrh_price) if item.mrh_price else '' }}">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Notes</label>
             <input type="text" name="notes" class="form-control form-control-sm bg-dark text-white border-secondary"
-                   placeholder="Notes (optional)">
+                   placeholder="Optional">
           </div>
           <div class="col-12">
             <button type="submit" class="btn btn-sm btn-vax w-100" style="box-shadow:0 0 14px rgba(0,230,118,.3)">
@@ -653,7 +665,12 @@ details > summary::-webkit-details-marker { display:none; }
         const gbp    = document.getElementById('le-gbp');
         const shares = document.getElementById('le-shares');
         const fx     = document.getElementById('le-fx');
+        const mrh    = document.getElementById('le-mrh');
         const hint   = document.getElementById('le-shares-hint');
+
+        // calc_pct is the base calculator % (e.g. 0.40 for 40% calculator)
+        // entry levels are stored as fractions like -0.20, -0.30, etc.
+        const CURRENT_MRH = {{ item.mrh_price or 'null' }};
 
         function calcShares() {
           const p = parseFloat(price.value);
@@ -668,14 +685,28 @@ details > summary::-webkit-details-marker { display:none; }
 
         function onLevelChange() {
           const opt = sel.options[sel.selectedIndex];
-          const p = opt.dataset.price;
+          const entryLevel = parseFloat(opt.value); // e.g. -0.20
+          const customMrh  = parseFloat(mrh.value);
+
+          if (customMrh > 0 && CURRENT_MRH && Math.abs(customMrh - CURRENT_MRH) > 0.01) {
+            // Recalculate price from custom MRH
+            price.value = (customMrh * (1 + entryLevel)).toFixed(2);
+          } else {
+            // Use calculator-provided price
+            const p = opt.dataset.price;
+            if (p) price.value = parseFloat(p).toFixed(2);
+          }
           const g = opt.dataset.gbp;
-          if (p) price.value = parseFloat(p).toFixed(2);
-          if (g) gbp.value   = parseFloat(g).toFixed(2);
+          if (g) gbp.value = parseFloat(g).toFixed(2);
           calcShares();
         }
 
+        function onMrhChange() {
+          onLevelChange(); // recalculate price when MRH changes
+        }
+
         sel.addEventListener('change', onLevelChange);
+        mrh.addEventListener('input', onMrhChange);
         price.addEventListener('input', calcShares);
         gbp.addEventListener('input', calcShares);
         fx.addEventListener('input', calcShares);
@@ -745,6 +776,7 @@ details > summary::-webkit-details-marker { display:none; }
             <th style="border:0">Price</th>
             <th style="border:0">Shares</th>
             <th style="border:0">GBP</th>
+            <th style="border:0">MRH Used</th>
             <th style="border:0">Date</th>
             <th style="border:0"></th>
           </tr>
@@ -757,6 +789,9 @@ details > summary::-webkit-details-marker { display:none; }
           <td style="border:0;font-size:0.8rem">${{ "%.2f"|format(p.entry_price_usd) }}</td>
           <td style="border:0;font-size:0.8rem">{{ p.shares_bought }}</td>
           <td style="border:0;font-size:0.8rem">{{ fmt_gbp(p.amount_gbp) }}</td>
+          <td style="border:0;font-size:0.75rem;color:rgba(255,193,7,.7)">
+            {% if p.mrh_used %}${{ "%.2f"|format(p.mrh_used) }}{% else %}<span style="color:rgba(255,255,255,.18)">—</span>{% endif %}
+          </td>
           <td style="border:0;font-size:0.68rem;color:rgba(255,255,255,.32)">{{ p.entry_date }}</td>
           <td style="border:0;padding:.35rem .75rem">
             <div class="d-flex gap-1">
@@ -771,7 +806,7 @@ details > summary::-webkit-details-marker { display:none; }
         </tr>
         {# ── Edit row (hidden by default) ── #}
         <tr id="entry-edit-{{ p.id }}" style="display:none;background:rgba(0,212,255,.04);border-bottom:1px solid rgba(0,212,255,.15)">
-          <td colspan="6" style="border:0;padding:.75rem 1rem">
+          <td colspan="7" style="border:0;padding:.75rem 1rem">
             <form method="post" action="/position/{{ item.symbol }}/edit-entry/{{ p.id }}">
               <input type="hidden" name="account_id" value="{{ active_account.id if active_account else 1 }}">
               <div class="d-flex flex-wrap gap-2 align-items-end">
@@ -808,6 +843,13 @@ details > summary::-webkit-details-marker { display:none; }
                   <input type="number" name="fx_rate" step="0.0001" min="0"
                          value="{{ "%.4f"|format(p.fx_rate) }}"
                          class="form-control form-control-sm bg-dark text-white border-secondary" style="width:85px">
+                </div>
+                <div>
+                  <label class="g-label">MRH Used ($)</label>
+                  <input type="number" name="mrh_used" step="0.01" min="0"
+                         value="{{ "%.2f"|format(p.mrh_used) if p.mrh_used else '' }}"
+                         placeholder="e.g. 243.37"
+                         class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px">
                 </div>
                 <div>
                   <label class="g-label">Date</label>

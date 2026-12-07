@@ -414,6 +414,7 @@ async def add_position_entry(
     fx_rate: float = Form(...),
     entry_date: str = Form(...),
     notes: str = Form(""),
+    mrh_used: Optional[float] = Form(default=None),
 ):
     symbol = symbol.upper()
     amount_usd = amount_gbp * fx_rate
@@ -428,6 +429,7 @@ async def add_position_entry(
         entry_date=entry_date,
         notes=notes,
         account_id=account_id,
+        mrh_used=mrh_used,
     )
     return RedirectResponse(url=f"/position/{symbol}?account={account_id}", status_code=303)
 
@@ -478,6 +480,7 @@ async def edit_position_entry(
     entry_date: str = Form(...),
     notes: str = Form(""),
     account_id: int = Form(default=1),
+    mrh_used: Optional[float] = Form(default=None),
 ):
     symbol = symbol.upper()
     amount_usd = amount_gbp * fx_rate
@@ -492,6 +495,7 @@ async def edit_position_entry(
         fx_rate=fx_rate,
         entry_date=entry_date,
         notes=notes,
+        mrh_used=mrh_used,
     )
     return RedirectResponse(url=f"/position/{symbol}?account={account_id}", status_code=303)
 

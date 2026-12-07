@@ -105,7 +105,8 @@ def init_db():
             amount_usd REAL NOT NULL,
             fx_rate REAL NOT NULL,
             entry_date TEXT NOT NULL,
-            notes TEXT
+            notes TEXT,
+            mrh_used REAL
         );
 
         CREATE TABLE IF NOT EXISTS alerts (
@@ -124,12 +125,14 @@ def init_db():
         """)
         conn.commit()
 
-    # Migrate existing positions table if account_id column is missing
+    # Migrate existing positions table if columns are missing
     with get_conn() as conn:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(positions)").fetchall()]
         if "account_id" not in cols:
             conn.execute("ALTER TABLE positions ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
-            conn.commit()
+        if "mrh_used" not in cols:
+            conn.execute("ALTER TABLE positions ADD COLUMN mrh_used REAL")
+        conn.commit()
 
     # Migrate stocks table with new company/analyst columns
     with get_conn() as conn:
@@ -264,15 +267,16 @@ def remove_from_watchlist(symbol):
 # --- Positions ---
 
 def add_position(symbol, entry_level, entry_price_usd, shares_bought,
-                 amount_gbp, amount_usd, fx_rate, entry_date, notes="", account_id=1):
+                 amount_gbp, amount_usd, fx_rate, entry_date, notes="", account_id=1,
+                 mrh_used=None):
     with get_conn() as conn:
         conn.execute("""
             INSERT INTO positions
             (symbol, account_id, entry_level, entry_price_usd, shares_bought,
-             amount_gbp, amount_usd, fx_rate, entry_date, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             amount_gbp, amount_usd, fx_rate, entry_date, notes, mrh_used)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (symbol, account_id, entry_level, entry_price_usd, shares_bought,
-              amount_gbp, amount_usd, fx_rate, entry_date, notes))
+              amount_gbp, amount_usd, fx_rate, entry_date, notes, mrh_used))
         conn.execute("UPDATE watchlist SET invested=1 WHERE symbol=?", (symbol,))
         conn.commit()
 
@@ -300,15 +304,15 @@ def get_positions(symbol=None, account_id=None):
 def update_position(position_id: int, symbol: str, entry_level: float,
                     entry_price_usd: float, shares_bought: float,
                     amount_gbp: float, amount_usd: float, fx_rate: float,
-                    entry_date: str, notes: str = ""):
+                    entry_date: str, notes: str = "", mrh_used: float = None):
     with get_conn() as conn:
         conn.execute("""
             UPDATE positions
             SET entry_level=?, entry_price_usd=?, shares_bought=?,
-                amount_gbp=?, amount_usd=?, fx_rate=?, entry_date=?, notes=?
+                amount_gbp=?, amount_usd=?, fx_rate=?, entry_date=?, notes=?, mrh_used=?
             WHERE id=? AND symbol=?
         """, (entry_level, entry_price_usd, shares_bought,
-              amount_gbp, amount_usd, fx_rate, entry_date, notes,
+              amount_gbp, amount_usd, fx_rate, entry_date, notes, mrh_used,
               position_id, symbol.upper()))
         conn.commit()
 
