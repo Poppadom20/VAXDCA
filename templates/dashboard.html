@@ -65,6 +65,13 @@
     <span class="g-label">GBP/USD</span>
     <span class="fw-bold" style="color:rgba(255,255,255,.55)">{{ "%.4f"|format(fx_rate) }}</span>
   </div>
+  {% if all_positions %}
+  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+    <span class="g-label">Portfolio P&amp;L</span>
+    <span class="fs-4 fw-bold" id="portfolio-pl-gbp" style="color:rgba(255,255,255,.3)">—</span>
+    <span class="d-block" id="portfolio-pl-pct" style="font-size:.72rem;color:rgba(255,255,255,.3);margin-top:1px">loading…</span>
+  </div>
+  {% endif %}
   <div class="ms-auto d-none d-md-flex gap-2">
     <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices', event)">
       <i class="bi bi-arrow-repeat"></i> Refresh
@@ -109,7 +116,10 @@
             <div class="fw-bold pos-price" style="font-size:1.15rem;color:#00d4ff" data-sym="{{ pos.symbol }}">
               {{ fmt_usd(pos.cached_price) if pos.cached_price else '…' }}
             </div>
-            <div class="pos-pl fw-bold" style="font-size:0.85rem" data-sym="{{ pos.symbol }}">—</div>
+            <div class="pos-day-chg" style="font-size:0.72rem;color:rgba(255,255,255,.3)" data-sym="{{ pos.symbol }}"></div>
+            <div class="pos-pl fw-bold mt-1" style="font-size:0.82rem" data-sym="{{ pos.symbol }}">
+              <span style="font-size:.6rem;color:rgba(255,255,255,.25);font-weight:400">P&amp;L vs avg</span>
+            </div>
           </div>
         </div>
 
@@ -234,48 +244,68 @@
       data = await r.json();
     } catch (e) { return; }
 
+    let totalPlGbp = 0, totalInvestedGbp = 0, hasAllPrices = true;
+
     posCards.forEach(card => {
       const sym = card.dataset.sym;
       const d   = data[sym];
-      if (!d || !d.price) return;
+      if (!d || !d.price) { hasAllPrices = false; return; }
 
-      const price   = d.price;
-      const avg     = parseFloat(card.dataset.avg);
-      const gbp     = parseFloat(card.dataset.gbp);
-      const fx      = parseFloat(card.dataset.fx);
+      const price = d.price;
+      const avg   = parseFloat(card.dataset.avg);
+      const gbp   = parseFloat(card.dataset.gbp);
 
-      // Update live price display
+      // Live price + day change
       const priceEl = card.querySelector('.pos-price');
       if (priceEl) {
+        priceEl.innerHTML = `<span style="color:#00d4ff">$${price.toFixed(2)}</span>`;
+      }
+      const dayEl = card.querySelector('.pos-day-chg');
+      if (dayEl && d.change_pct !== null && d.change_pct !== undefined) {
         const chg = d.change_pct;
-        const col = chg === null ? '#00d4ff' : chg >= 0 ? '#00ff88' : '#ff4466';
-        const arrow = chg === null ? '' : (chg >= 0 ? ' ▲' : ' ▼') + Math.abs(chg).toFixed(2) + '%';
-        priceEl.innerHTML = `<span style="color:${col}">$${price.toFixed(2)}</span><span style="font-size:.65rem;color:${col};opacity:.7">${arrow}</span>`;
+        const col = chg >= 0 ? '#00ff88' : '#ff4466';
+        dayEl.innerHTML = `<span style="color:${col}">${chg >= 0 ? '▲' : '▼'}${Math.abs(chg).toFixed(2)}% today</span>`;
       }
 
-      // P&L
+      // P&L vs average entry
       const plEl = card.querySelector('.pos-pl');
       if (plEl && avg > 0) {
         const plPct = (price - avg) / avg * 100;
         const plGbp = gbp * (plPct / 100);
         const col   = plPct >= 0 ? '#00ff88' : '#ff4466';
         const sign  = plPct >= 0 ? '+' : '';
-        plEl.innerHTML = `<span style="color:${col}">${sign}${plPct.toFixed(2)}%</span> <span style="font-size:.7rem;color:${col};opacity:.8">${sign}${plGbp >= 0 ? '£' : '-£'}${Math.abs(plGbp).toFixed(0)}</span>`;
+        plEl.innerHTML = `
+          <span style="font-size:.6rem;color:rgba(255,255,255,.25);font-weight:400">P&L vs avg $${avg.toFixed(2)}</span><br>
+          <span style="color:${col}">${sign}${plPct.toFixed(2)}%</span>
+          <span style="font-size:.78rem;color:${col};opacity:.85">${sign}${plGbp >= 0 ? '£' : '-£'}${Math.abs(plGbp).toFixed(0)}</span>`;
+        totalPlGbp      += plGbp;
+        totalInvestedGbp += gbp;
       }
 
       // Exit target chips
       const tgtContainer = card.querySelector('.pos-targets');
       if (tgtContainer) {
         tgtContainer.querySelectorAll('.exit-chip').forEach(chip => {
-          const tprice = parseFloat(chip.dataset.price);
-          if (price >= tprice) {
-            chip.classList.add('hit');
-          } else {
-            chip.classList.remove('hit');
-          }
+          chip.classList.toggle('hit', price >= parseFloat(chip.dataset.price));
         });
       }
     });
+
+    // Portfolio total P&L
+    const plGbpEl  = document.getElementById('portfolio-pl-gbp');
+    const plPctEl  = document.getElementById('portfolio-pl-pct');
+    if (plGbpEl && totalInvestedGbp > 0) {
+      const totalPct = totalPlGbp / totalInvestedGbp * 100;
+      const col  = totalPlGbp >= 0 ? '#00ff88' : '#ff4466';
+      const sign = totalPlGbp >= 0 ? '+' : '';
+      plGbpEl.textContent = `${sign}£${Math.abs(totalPlGbp).toFixed(0)}`;
+      plGbpEl.style.color = col;
+      plGbpEl.style.textShadow = `0 0 14px ${col}66`;
+      if (plPctEl) {
+        plPctEl.textContent = `${sign}${totalPct.toFixed(2)}% on £${totalInvestedGbp.toFixed(0)} invested`;
+        plPctEl.style.color = col;
+      }
+    }
   }
 
   refresh();
