@@ -430,41 +430,41 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
                     total_gbp=per_stock_gbp,
                     fx_rate=fx,
                 )
-                # Annotate each calc row with the matching logged entry (if any)
-                # Match by: entry whose entry_level is within 3pp of calc level
+                # Match each logged entry to its nearest calc level (no tolerance limit).
+                # Initialise all to unmatched.
                 for ce in calc["entries"]:
-                    best = None
+                    ce["logged"] = None
+
+                for e in entries:
+                    best_ce = None
                     best_dist = 999
-                    for e in entries:
+                    for ce in calc["entries"]:
                         dist = abs(e["entry_level"] - ce["level"])
-                        if dist < 0.035 and dist < best_dist:  # within 3.5pp
+                        if dist < best_dist:
                             best_dist = dist
-                            best = e
-                    ce["logged"] = best
-                    if best and mrh_key:
-                        # Actual drop % from this MRH
+                            best_ce = ce
+                    if best_ce is not None:
+                        # Keep the entry that is closest to this level
+                        existing = best_ce.get("logged")
+                        existing_dist = (
+                            abs(existing["entry_level"] - best_ce["level"]) if existing else 999
+                        )
+                        if best_dist <= existing_dist:
+                            best_ce["logged"] = e
+
+                # Annotate matched entries with their actual drop % from this MRH
+                for ce in calc["entries"]:
+                    if ce["logged"] and mrh_key:
                         ce["logged"]["actual_drop_pct"] = round(
-                            (best["entry_price_usd"] / mrh_key - 1) * 100, 1
+                            (ce["logged"]["entry_price_usd"] / mrh_key - 1) * 100, 1
                         )
             except Exception:
                 pass
-
-        # Entries that didn't match any calc level
-        matched_ids = set()
-        if calc:
-            for ce in calc["entries"]:
-                if ce.get("logged"):
-                    matched_ids.add(ce["logged"]["id"])
-        orphan_entries = [e for e in entries if e["id"] not in matched_ids]
-        for e in orphan_entries:
-            if mrh_key:
-                e["actual_drop_pct"] = round((e["entry_price_usd"] / mrh_key - 1) * 100, 1)
 
         mrh_plans.append({
             "mrh_price": mrh_key,
             "calc": calc,
             "entries": entries,
-            "orphan_entries": orphan_entries,
         })
 
     summary = analysis.compute_position_summary(positions)
