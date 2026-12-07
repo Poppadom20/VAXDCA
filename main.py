@@ -406,11 +406,11 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
 
     positions = db.get_positions(symbol, account_id=active_account["id"])
 
-    # Group entries by the MRH they were traded off
-    # Key: mrh_price (float); entries with no mrh_used use the current MRH
-    mrh_map: dict = {}  # {mrh_price: [entry, ...]}
+    # Group entries by the MRH they were traded off (mrh_used only — no fallback
+    # to the current stock MRH, since this page is a factual personal record)
+    mrh_map: dict = {}  # {mrh_price_or_None: [entry, ...]}
     for p in positions:
-        mrh = p.get("mrh_used") or current_mrh or None
+        mrh = p.get("mrh_used") or None
         if mrh:
             mrh = round(float(mrh), 2)
         key = mrh

@@ -18,7 +18,6 @@
 .neon-cyan   { color:#00d4ff; text-shadow:0 0 16px rgba(0,212,255,.55); }
 .neon-amber  { color:#ffc107; text-shadow:0 0 16px rgba(255,193,7,.5); }
 .neon-red    { color:#ff4466; text-shadow:0 0 16px rgba(255,68,102,.5); }
-.neon-purple { color:#a78bfa; text-shadow:0 0 14px rgba(167,139,250,.5); }
 
 .plan-section {
   background: rgba(255,255,255,0.02);
@@ -28,47 +27,51 @@
   margin-bottom: 1.5rem;
 }
 .plan-header {
-  display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
-  padding: .9rem 1.2rem;
-  background: rgba(255,193,7,.05);
-  border-bottom: 1px solid rgba(255,193,7,.2);
+  display: flex; align-items: center; gap: 1.2rem; flex-wrap: wrap;
+  padding: .9rem 1.3rem;
+  background: rgba(255,193,7,.045);
+  border-bottom: 1px solid rgba(255,193,7,.18);
 }
-.plan-mrh-label {
-  font-size: 1.3rem; font-weight: 800; color: #ffc107;
-  text-shadow: 0 0 14px rgba(255,193,7,.5);
+.mrh-badge {
+  font-size: 1.4rem; font-weight: 800; color: #ffc107;
+  text-shadow: 0 0 14px rgba(255,193,7,.45);
+  letter-spacing: -.01em;
 }
-.plan-ready-chip {
+.ready-chip {
   display: inline-flex; align-items: center; gap: .4rem;
-  background: rgba(0,255,136,.08); border: 1px solid rgba(0,255,136,.3);
+  background: rgba(0,255,136,.07); border: 1px solid rgba(0,255,136,.25);
   border-radius: 50px; padding: 2px 10px;
   font-size: .68rem; font-weight: 700; color: #00ff88;
 }
+
+/* The main table */
 .plan-tbl { width: 100%; border-collapse: collapse; }
 .plan-tbl th {
-  font-size: .63rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
-  color: rgba(255,255,255,.28); padding: .5rem 1rem; border-bottom: 1px solid rgba(255,255,255,.07);
-  text-align: left;
+  font-size: .62rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+  color: rgba(255,255,255,.25); padding: .5rem 1.1rem;
+  border-bottom: 1px solid rgba(255,255,255,.07); text-align: left;
 }
 .plan-tbl td {
-  padding: .6rem 1rem; border-bottom: 1px solid rgba(255,255,255,.04);
+  padding: .65rem 1.1rem; border-bottom: 1px solid rgba(255,255,255,.04);
   font-size: .84rem; color: rgba(255,255,255,.75); vertical-align: middle;
 }
 .plan-tbl tr:last-child td { border-bottom: none; }
-.plan-tbl tr.filled-row { background: rgba(0,255,136,.025); }
-.plan-tbl tr.triggered-row { background: rgba(255,193,7,.03); }
 
-.actual-cell { background: rgba(0,212,255,.04); border-radius: 8px; padding: .4rem .6rem; }
-.edit-inline-row { background: rgba(0,212,255,.05) !important; border-bottom: 1px solid rgba(0,212,255,.15) !important; }
+/* Row styles */
+.row-filled   { background: rgba(0,255,136,.028); }
+.row-pending  {}
+.row-edit     { background: rgba(0,212,255,.05); border-bottom: 1px solid rgba(0,212,255,.15) !important; }
+
+/* Actual entry values — the "fact" cells */
+.fact { font-weight: 600; }
 
 .acc-tab { border-radius: 50px !important; font-size: .74rem; }
 
-.stat-row { display: flex; gap: 2rem; flex-wrap: wrap; padding: 1rem 1.2rem; border-top: 1px solid rgba(255,255,255,.07); }
-.stat-item { text-align: center; }
-
-.orphan-section {
+/* Unrecorded MRH section */
+.no-mrh-section {
   background: rgba(255,255,255,.018);
   border-top: 1px solid rgba(255,255,255,.07);
-  padding: .75rem 1.2rem;
+  padding: .75rem 1.3rem;
 }
 </style>
 
@@ -78,8 +81,6 @@
     <h3 class="mb-0 fw-bold" style="letter-spacing:-.02em">{{ symbol }}</h3>
     <div style="font-size:.8rem;color:rgba(255,255,255,.35)">{{ (stock or {}).get('name', '') }}</div>
   </div>
-
-  {# Account tabs #}
   <div class="d-flex flex-wrap gap-2">
     {% for acc in accounts %}
     {% set is_active = acc.id == active_account.id %}
@@ -90,11 +91,10 @@
     </a>
     {% endfor %}
   </div>
-
-  <div class="ms-auto d-flex gap-2 flex-wrap">
+  <div class="ms-auto d-flex gap-2 flex-wrap align-items-center">
     {% if current_price %}
-    <span style="font-size:.8rem;color:rgba(255,255,255,.4);align-self:center">
-      Now: <span class="fw-bold" style="color:#00d4ff">${{ "%.2f"|format(current_price) }}</span>
+    <span style="font-size:.8rem;color:rgba(255,255,255,.4)">
+      Now: <strong style="color:#00d4ff">${{ "%.2f"|format(current_price) }}</strong>
     </span>
     {% endif %}
     <a href="/position/{{ symbol }}?account={{ active_account.id }}" class="btn btn-sm btn-outline-secondary">
@@ -105,105 +105,101 @@
 
 {# ── Position summary strip ── #}
 {% if summary and summary.total_shares %}
-<div class="g-card mb-4" style="padding:.8rem 1.2rem">
+<div class="g-card mb-4" style="padding:.85rem 1.3rem">
   <div class="d-flex flex-wrap gap-4 align-items-center">
     <div>
       <span class="g-label">Total Shares</span>
-      <div class="fw-bold neon-white" style="font-size:1.1rem">{{ summary.total_shares }}</div>
+      <div class="fact" style="font-size:1.15rem;color:#e8eaf0">{{ summary.total_shares }}</div>
     </div>
     <div>
-      <span class="g-label">Avg Entry</span>
-      <div class="fw-bold neon-amber" style="font-size:1.1rem">${{ "%.2f"|format(summary.avg_price_usd) }}</div>
+      <span class="g-label">Avg Entry Price</span>
+      <div class="fact neon-amber" style="font-size:1.15rem">${{ "%.2f"|format(summary.avg_price_usd) }}</div>
     </div>
     <div>
-      <span class="g-label">Invested (GBP)</span>
-      <div class="fw-bold neon-cyan" style="font-size:1.1rem">{{ fmt_gbp(summary.total_gbp_invested) }}</div>
+      <span class="g-label">Total Invested</span>
+      <div class="fact neon-cyan" style="font-size:1.15rem">{{ fmt_gbp(summary.total_gbp_invested) }}</div>
     </div>
     <div>
-      <span class="g-label">Entries Filled</span>
-      <div class="fw-bold" style="color:rgba(255,255,255,.75);font-size:1.1rem">{{ summary.num_entries_filled }}</div>
+      <span class="g-label">Entries</span>
+      <div class="fact" style="font-size:1.15rem;color:#e8eaf0">{{ summary.num_entries_filled }}</div>
     </div>
     {% if current_price and summary.avg_price_usd %}
     {% set pnl = (current_price - summary.avg_price_usd) / summary.avg_price_usd * 100 %}
     <div>
       <span class="g-label">Unrealised P&L</span>
-      <div class="fw-bold {{ 'neon-green' if pnl >= 0 else 'neon-red' }}" style="font-size:1.1rem" id="plan-pl">
+      <div class="fact {{ 'neon-green' if pnl >= 0 else 'neon-red' }}" style="font-size:1.15rem">
         {{ '+' if pnl >= 0 }}{{ "%.2f"|format(pnl) }}%
       </div>
     </div>
     {% endif %}
-    <div class="ms-auto">
-      <span class="g-label">Calculator</span>
-      <div class="fw-bold neon-cyan">{{ calc_pct }}%</div>
-    </div>
   </div>
 </div>
 {% endif %}
 
-{# ── No entries state ── #}
-{% if not mrh_plans %}
+{% if not positions %}
 <div class="g-card text-center py-5">
   <i class="bi bi-journal-plus fs-2 d-block mb-2" style="color:rgba(255,255,255,.12)"></i>
-  <div style="color:rgba(255,255,255,.3);font-size:.9rem">No entries logged yet for {{ symbol }}.</div>
+  <div style="color:rgba(255,255,255,.3);font-size:.9rem">No entries logged for {{ symbol }} yet.</div>
   <a href="/position/{{ symbol }}?account={{ active_account.id }}" class="btn btn-sm btn-outline-secondary mt-3">
     Log your first entry →
   </a>
 </div>
 {% endif %}
 
-{# ── One plan section per MRH ── #}
+{# ── Plans grouped by MRH ── #}
 {% for plan in mrh_plans %}
 {% set mrh = plan.mrh_price %}
 {% set calc = plan.calc %}
 
 <div class="plan-section">
 
-  {# Header #}
+  {# --- Header --- #}
   <div class="plan-header">
     <div>
-      <div style="font-size:.6rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,193,7,.5);margin-bottom:.2rem">
-        MRH at time of entry
-      </div>
-      <div class="plan-mrh-label">${{ "%.2f"|format(mrh) if mrh else "Unknown" }}</div>
-    </div>
-    {% if calc %}
-    <div>
-      <div style="font-size:.6rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.25);margin-bottom:.2rem">
-        {{ calc_pct }}% Calculator
-      </div>
-      <div class="plan-ready-chip">
-        ⚡ Ready at ${{ "%.2f"|format(calc.ready_price_usd) }}
-        ({{ calc_pct // 2 }}% drop)
+      <div style="font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+                  color:rgba(255,193,7,.45);margin-bottom:.2rem">MRH at time of entry</div>
+      <div class="mrh-badge">
+        {% if mrh %}${{ "%.2f"|format(mrh) }}{% else %}Not recorded{% endif %}
       </div>
     </div>
-    {% if current_price and mrh %}
+    {% if calc and mrh %}
     <div>
-      <div style="font-size:.6rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.25);margin-bottom:.2rem">
-        Current drop from this MRH
-      </div>
+      <div style="font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+                  color:rgba(255,255,255,.22);margin-bottom:.2rem">{{ calc_pct }}% calculator</div>
+      <div class="ready-chip">⚡ Ready at ${{ "%.2f"|format(calc.ready_price_usd) }}</div>
+    </div>
+    {% if current_price %}
+    <div>
+      <div style="font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+                  color:rgba(255,255,255,.22);margin-bottom:.2rem">Drop from this MRH now</div>
       {% set drop = (current_price / mrh - 1) * 100 %}
-      <div class="fw-bold {{ 'neon-green' if drop > -10 else 'neon-amber' if drop > -20 else 'neon-red' }}" style="font-size:1rem">
-        {{ "%.1f"|format(drop) }}%
-      </div>
+      <div class="fw-bold {{ 'neon-green' if drop > -10 else ('neon-amber' if drop > -20 else 'neon-red') }}"
+           style="font-size:1rem">{{ "%.1f"|format(drop) }}%</div>
     </div>
     {% endif %}
     {% endif %}
-    <div class="ms-auto" style="font-size:.72rem;color:rgba(255,255,255,.3)">
-      {{ plan.entries | length }} entr{{ 'y' if plan.entries|length == 1 else 'ies' }} logged
+    <div class="ms-auto" style="font-size:.72rem;color:rgba(255,255,255,.28)">
+      {{ plan.entries | length }} entr{{ 'y' if plan.entries|length == 1 else 'ies' }}
     </div>
   </div>
 
-  {# Calculator + entries table #}
-  {% if calc %}
+  {# --- Table --- #}
+  {% if calc and mrh %}
+  {#
+    Show the DCA schedule from the user's OWN MRH for reference.
+    "Expected Price" = what the calc says the level should be.
+    "Your Price" / "Shares" / "GBP" are facts from logged entries.
+    Rows without a matched entry are grayed out as reference only.
+  #}
   <table class="plan-tbl">
     <thead>
       <tr>
-        <th>Drop Level</th>
-        <th>DCA Price</th>
-        <th>Alloc GBP</th>
-        <th>DCA Shares</th>
-        <th colspan="2">Your Entry</th>
-        <th>Actual Drop</th>
+        <th>Level</th>
+        <th>Expected Price<br><span style="font-weight:400;text-transform:none;letter-spacing:0;font-size:.58rem;color:rgba(255,255,255,.18)">from your MRH</span></th>
+        <th>Your Price Paid</th>
+        <th>Shares Bought</th>
+        <th>GBP Invested</th>
+        <th>Actual Drop from MRH</th>
         <th>Date</th>
         <th></th>
       </tr>
@@ -211,32 +207,26 @@
     <tbody>
     {% for ce in calc.entries %}
     {% set logged = ce.logged %}
-    {% set triggered = current_price and ce.entry_price_usd >= current_price and not logged %}
-    <tr class="{{ 'filled-row' if logged else ('triggered-row' if triggered else '') }}"
-        id="plan-view-{{ ce.level | replace('.', '_') | replace('-', 'n') }}">
+    <tr class="{{ 'row-filled' if logged else 'row-pending' }}"
+        id="plan-view-{{ logged.id if logged else ('ce-' + ce.level_pct) }}">
       <td>
-        <span class="fw-bold {{ 'neon-green' if logged else ('neon-amber' if triggered else '') }}">
+        <span class="fw-bold {{ 'neon-green' if logged else '' }}"
+              style="{{ 'color:rgba(255,255,255,.25)' if not logged }}">
           -{{ ce.level_pct }}
         </span>
-        {% if triggered %}
-        <i class="bi bi-arrow-left-circle-fill ms-1" style="color:#ffc107;font-size:.72rem"></i>
-        {% endif %}
       </td>
-      <td style="{{ 'color:#ffc107' if triggered else '' }}">
+      <td style="{{ 'color:rgba(255,255,255,.25)' if not logged }}">
         ${{ "%.2f"|format(ce.entry_price_usd) }}
       </td>
-      <td style="color:rgba(255,255,255,.45)">{{ fmt_gbp(ce.alloc_gbp) }}</td>
-      <td style="color:rgba(255,255,255,.45)">{{ ce.shares }}</td>
 
-      {# Your actual entry #}
       {% if logged %}
-      <td class="neon-green">
-        ${{ "%.2f"|format(logged.entry_price_usd) }}
-      </td>
-      <td style="color:rgba(255,255,255,.55)">{{ logged.shares_bought }} sh · {{ fmt_gbp(logged.amount_gbp) }}</td>
+      {# FACTS — the actual entry #}
+      <td class="fact neon-green">${{ "%.2f"|format(logged.entry_price_usd) }}</td>
+      <td class="fact" style="color:#e8eaf0">{{ logged.shares_bought }}</td>
+      <td class="fact neon-cyan">{{ fmt_gbp(logged.amount_gbp) }}</td>
       <td>
         {% if logged.actual_drop_pct is defined %}
-        <span class="{{ 'neon-green' if logged.actual_drop_pct > -5 else 'neon-amber' if logged.actual_drop_pct > -30 else 'neon-red' }}">
+        <span class="fw-bold {{ 'neon-green' if logged.actual_drop_pct > -10 else ('neon-amber' if logged.actual_drop_pct > -30 else 'neon-red') }}">
           {{ "%.1f"|format(logged.actual_drop_pct) }}%
         </span>
         {% else %}—{% endif %}
@@ -245,38 +235,25 @@
       <td style="padding:.4rem .75rem">
         <div class="d-flex gap-1">
           <button class="btn btn-sm py-0 px-1" style="color:rgba(0,212,255,.55);font-size:.72rem"
-                  title="Edit" onclick="togglePlanEdit({{ logged.id }})">✎</button>
+                  title="Edit entry" onclick="togglePlanEdit({{ logged.id }})">✎</button>
           <form method="post" action="/position/{{ symbol }}/delete-entry/{{ logged.id }}" style="margin:0">
-            <button type="submit" class="btn btn-sm py-0 px-1" style="color:rgba(255,68,100,.45);font-size:.72rem"
+            <button type="submit" class="btn btn-sm py-0 px-1"
+                    style="color:rgba(255,68,100,.4);font-size:.72rem"
                     onclick="return confirm('Delete this entry?')">✕</button>
           </form>
         </div>
       </td>
       {% else %}
-      <td colspan="3" style="color:rgba(255,255,255,.18);font-size:.78rem">
-        {% if triggered %}
-        <span style="color:#ffc107">⚡ Buy signal</span>
-        {% else %}
-        Pending
-        {% endif %}
-      </td>
+      {# No entry at this level — reference row only #}
+      <td colspan="5" style="color:rgba(255,255,255,.18);font-size:.78rem">—</td>
       <td></td>
-      <td style="padding:.4rem .75rem">
-        <a href="/position/{{ symbol }}?account={{ active_account.id }}"
-           class="btn btn-sm py-0 px-2"
-           style="font-size:.68rem;background:rgba(0,255,136,.06);border:1px solid rgba(0,255,136,.2);color:rgba(0,255,136,.55)">
-          + Log
-        </a>
-      </td>
       {% endif %}
     </tr>
 
-    {# Inline edit form for this entry #}
+    {# Inline edit row #}
     {% if logged %}
-    <tr id="plan-edit-{{ logged.id }}"
-        class="edit-inline-row"
-        style="display:none">
-      <td colspan="9" style="padding:.8rem 1.2rem">
+    <tr id="plan-edit-{{ logged.id }}" class="row-edit" style="display:none">
+      <td colspan="8" style="padding:.85rem 1.3rem">
         <form method="post" action="/position/{{ symbol }}/edit-entry/{{ logged.id }}">
           <input type="hidden" name="account_id" value="{{ active_account.id }}">
           <input type="hidden" name="entry_level"
@@ -288,7 +265,7 @@
                      value="{{ "%.2f"|format(logged.entry_price_usd) }}"
                      id="pe-price-{{ logged.id }}"
                      class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"
-                     oninput="recalcPlanShares({{ logged.id }})">
+                     oninput="recalcShares({{ logged.id }})">
             </div>
             <div>
               <label class="g-label">Shares</label>
@@ -303,7 +280,7 @@
                      value="{{ "%.2f"|format(logged.amount_gbp) }}"
                      id="pe-gbp-{{ logged.id }}"
                      class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"
-                     oninput="recalcPlanShares({{ logged.id }})">
+                     oninput="recalcShares({{ logged.id }})">
             </div>
             <div>
               <label class="g-label">FX Rate</label>
@@ -311,7 +288,7 @@
                      value="{{ "%.4f"|format(logged.fx_rate) }}"
                      id="pe-fx-{{ logged.id }}"
                      class="form-control form-control-sm bg-dark text-white border-secondary" style="width:85px"
-                     oninput="recalcPlanShares({{ logged.id }})">
+                     oninput="recalcShares({{ logged.id }})">
             </div>
             <div>
               <label class="g-label">MRH Used ($)</label>
@@ -330,14 +307,14 @@
                      class="form-control form-control-sm bg-dark text-white border-secondary" style="width:140px"
                      placeholder="Optional">
             </div>
-            <div class="d-flex gap-1">
+            <div class="d-flex gap-1 mt-auto">
               <button type="submit" class="btn btn-sm btn-vax">Save</button>
               <button type="button" class="btn btn-sm btn-outline-secondary"
                       onclick="togglePlanEdit({{ logged.id }})">Cancel</button>
             </div>
           </div>
-          <div style="font-size:.62rem;color:rgba(255,255,255,.22);margin-top:.5rem">
-            Shares auto-calculates when you change Price, GBP, or FX Rate.
+          <div style="font-size:.6rem;color:rgba(255,255,255,.2);margin-top:.4rem">
+            Shares recalculates automatically from price, GBP and FX rate.
           </div>
         </form>
       </td>
@@ -345,46 +322,42 @@
     {% endif %}
 
     {% endfor %}
-
-    {# Totals row #}
-    <tr style="border-top:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.02)">
-      <td colspan="2" style="font-size:.72rem;color:rgba(255,255,255,.28)">Total allocation</td>
-      <td class="neon-cyan fw-bold">{{ fmt_gbp(calc.total_gbp) }}</td>
-      <td colspan="6"></td>
-    </tr>
     </tbody>
   </table>
   {% endif %}
 
-  {# Orphan entries (don't match any calc level) #}
+  {# --- Orphan entries (don't match any calc level within tolerance) --- #}
   {% if plan.orphan_entries %}
-  <div class="orphan-section">
-    <div style="font-size:.6rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
-                color:rgba(255,255,255,.25);margin-bottom:.6rem">
-      Other entries (level not in {{ calc_pct }}% calculator)
+  <div class="{{ 'no-mrh-section' if calc else '' }}"
+       style="{{ '' if not calc else 'border-top:1px solid rgba(255,255,255,.07)' }}">
+    {% if calc %}
+    <div style="font-size:.58rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+                color:rgba(255,255,255,.22);margin-bottom:.6rem">
+      Entries outside standard levels
     </div>
+    {% endif %}
     <table class="plan-tbl" style="margin:0">
       <thead>
         <tr>
           <th>Logged Level</th>
           <th>Price Paid</th>
           <th>Shares</th>
-          <th>GBP</th>
-          <th>Actual Drop</th>
+          <th>GBP Invested</th>
+          <th>Actual Drop from MRH</th>
           <th>Date</th>
           <th></th>
         </tr>
       </thead>
       <tbody>
       {% for e in plan.orphan_entries %}
-      <tr id="plan-view-orphan-{{ e.id }}" style="border-bottom:1px solid rgba(255,255,255,.04)">
-        <td class="neon-amber fw-bold">-{{ "%.1f"|format((e.entry_level|abs)*100) }}%</td>
-        <td class="neon-green">${{ "%.2f"|format(e.entry_price_usd) }}</td>
-        <td style="color:rgba(255,255,255,.55)">{{ e.shares_bought }}</td>
-        <td style="color:rgba(255,255,255,.55)">{{ fmt_gbp(e.amount_gbp) }}</td>
+      <tr id="plan-view-orphan-{{ e.id }}" class="row-filled">
+        <td class="fw-bold neon-amber">-{{ "%.1f"|format((e.entry_level|abs)*100) }}%</td>
+        <td class="fact neon-green">${{ "%.2f"|format(e.entry_price_usd) }}</td>
+        <td class="fact" style="color:#e8eaf0">{{ e.shares_bought }}</td>
+        <td class="fact neon-cyan">{{ fmt_gbp(e.amount_gbp) }}</td>
         <td>
           {% if e.actual_drop_pct is defined %}
-          <span class="{{ 'neon-green' if e.actual_drop_pct > -5 else 'neon-amber' if e.actual_drop_pct > -30 else 'neon-red' }}">
+          <span class="fw-bold {{ 'neon-green' if e.actual_drop_pct > -10 else ('neon-amber' if e.actual_drop_pct > -30 else 'neon-red') }}">
             {{ "%.1f"|format(e.actual_drop_pct) }}%
           </span>
           {% else %}—{% endif %}
@@ -396,14 +369,14 @@
                     title="Edit" onclick="togglePlanEdit({{ e.id }})">✎</button>
             <form method="post" action="/position/{{ symbol }}/delete-entry/{{ e.id }}" style="margin:0">
               <button type="submit" class="btn btn-sm py-0 px-1"
-                      style="color:rgba(255,68,100,.45);font-size:.72rem"
+                      style="color:rgba(255,68,100,.4);font-size:.72rem"
                       onclick="return confirm('Delete this entry?')">✕</button>
             </form>
           </div>
         </td>
       </tr>
-      <tr id="plan-edit-{{ e.id }}" class="edit-inline-row" style="display:none">
-        <td colspan="7" style="padding:.8rem 1.2rem">
+      <tr id="plan-edit-{{ e.id }}" class="row-edit" style="display:none">
+        <td colspan="7" style="padding:.85rem 1.3rem">
           <form method="post" action="/position/{{ symbol }}/edit-entry/{{ e.id }}">
             <input type="hidden" name="account_id" value="{{ active_account.id }}">
             <div class="d-flex flex-wrap gap-2 align-items-end">
@@ -423,7 +396,7 @@
                        value="{{ "%.2f"|format(e.entry_price_usd) }}"
                        id="pe-price-{{ e.id }}"
                        class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"
-                       oninput="recalcPlanShares({{ e.id }})">
+                       oninput="recalcShares({{ e.id }})">
               </div>
               <div>
                 <label class="g-label">Shares</label>
@@ -438,7 +411,7 @@
                        value="{{ "%.2f"|format(e.amount_gbp) }}"
                        id="pe-gbp-{{ e.id }}"
                        class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"
-                       oninput="recalcPlanShares({{ e.id }})">
+                       oninput="recalcShares({{ e.id }})">
               </div>
               <div>
                 <label class="g-label">FX Rate</label>
@@ -446,12 +419,13 @@
                        value="{{ "%.4f"|format(e.fx_rate) }}"
                        id="pe-fx-{{ e.id }}"
                        class="form-control form-control-sm bg-dark text-white border-secondary" style="width:85px"
-                       oninput="recalcPlanShares({{ e.id }})">
+                       oninput="recalcShares({{ e.id }})">
               </div>
               <div>
                 <label class="g-label">MRH Used ($)</label>
                 <input type="number" name="mrh_used" step="0.01" min="0"
                        value="{{ "%.2f"|format(e.mrh_used) if e.mrh_used else "%.2f"|format(mrh) if mrh else '' }}"
+                       placeholder="e.g. 243.37"
                        class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px">
               </div>
               <div>
@@ -459,7 +433,13 @@
                 <input type="date" name="entry_date" value="{{ e.entry_date }}"
                        class="form-control form-control-sm bg-dark text-white border-secondary" style="width:135px">
               </div>
-              <div class="d-flex gap-1">
+              <div>
+                <label class="g-label">Notes</label>
+                <input type="text" name="notes" value="{{ e.notes or '' }}"
+                       class="form-control form-control-sm bg-dark text-white border-secondary" style="width:140px"
+                       placeholder="Optional">
+              </div>
+              <div class="d-flex gap-1 mt-auto">
                 <button type="submit" class="btn btn-sm btn-vax">Save</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary"
                         onclick="togglePlanEdit({{ e.id }})">Cancel</button>
@@ -477,74 +457,22 @@
 </div>
 {% endfor %}
 
-{# ── Log new entry ── #}
-<div class="g-card" style="border-color:rgba(0,255,136,.15);background:rgba(0,255,136,.025)">
-  <div style="font-size:.6rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
-              color:rgba(0,255,136,.5);margin-bottom:.75rem">Log a New Entry</div>
-  <form method="post" action="/position/{{ symbol }}/add-entry">
-    <input type="hidden" name="account_id" value="{{ active_account.id }}">
-    <div class="d-flex flex-wrap gap-2 align-items-end">
-      <div>
-        <label class="g-label">MRH Used ($)</label>
-        <input type="number" name="mrh_used" id="qle-mrh" step="0.01" min="0"
-               value="{{ "%.2f"|format(current_mrh) if current_mrh else '' }}"
-               placeholder="e.g. 243.37"
-               class="form-control form-control-sm bg-dark text-white border-secondary" style="width:120px"
-               oninput="qleRecalc()">
-      </div>
-      <div>
-        <label class="g-label">Level %</label>
-        <div class="input-group input-group-sm">
-          <span class="input-group-text bg-dark border-secondary text-muted">-</span>
-          <input type="number" name="entry_level" id="qle-level" step="1" min="1" max="99"
-                 value="20"
-                 class="form-control form-control-sm bg-dark text-white border-secondary" style="width:70px"
-                 oninput="qleRecalc()">
-          <span class="input-group-text bg-dark border-secondary text-muted">%</span>
-        </div>
-        <div style="font-size:.6rem;color:rgba(255,255,255,.25);margin-top:.2rem" id="qle-hint"></div>
-      </div>
-      <div>
-        <label class="g-label">Price Paid (USD)</label>
-        <input type="number" name="entry_price_usd" id="qle-price" step="0.01" min="0"
-               class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"
-               oninput="qleCalcShares()">
-      </div>
-      <div>
-        <label class="g-label">Amount (GBP)</label>
-        <input type="number" name="amount_gbp" id="qle-gbp" step="0.01" min="0"
-               class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"
-               oninput="qleCalcShares()">
-      </div>
-      <div>
-        <label class="g-label">Shares</label>
-        <input type="number" name="shares_bought" id="qle-shares" step="0.001" min="0"
-               class="form-control form-control-sm bg-dark text-white border-secondary" style="width:90px">
-      </div>
-      <div>
-        <label class="g-label">FX Rate</label>
-        <input type="number" name="fx_rate" id="qle-fx" step="0.0001" min="0"
-               value="{{ "%.4f"|format(fx_rate) }}"
-               class="form-control form-control-sm bg-dark text-white border-secondary" style="width:85px"
-               oninput="qleCalcShares()">
-      </div>
-      <div>
-        <label class="g-label">Date</label>
-        <input type="date" name="entry_date"
-               value="{{ now().strftime('%Y-%m-%d') }}"
-               class="form-control form-control-sm bg-dark text-white border-secondary" style="width:135px">
-      </div>
-      <div>
-        <label class="g-label">Notes</label>
-        <input type="text" name="notes"
-               class="form-control form-control-sm bg-dark text-white border-secondary" style="width:140px"
-               placeholder="Optional">
-      </div>
-      <button type="submit" class="btn btn-sm btn-vax">
-        <i class="bi bi-plus-circle me-1"></i>Log Entry
-      </button>
-    </div>
-  </form>
+{# ── Tip if entries have no MRH recorded ── #}
+{% if mrh_plans and mrh_plans[0].mrh_price is none %}
+<div class="g-card mb-3" style="border-color:rgba(255,193,7,.2);background:rgba(255,193,7,.03)">
+  <div style="font-size:.8rem;color:rgba(255,193,7,.7)">
+    <i class="bi bi-info-circle me-1"></i>
+    <strong>Tip:</strong> Edit your entries and set "MRH Used ($)" to the MRH you were trading off
+    (e.g. $243.37). That groups each entry under its own MRH and shows the correct drop levels.
+  </div>
+</div>
+{% endif %}
+
+{# ── Add entry note ── #}
+<div style="text-align:center;padding:.75rem;font-size:.75rem;color:rgba(255,255,255,.22)">
+  To log new entries, use
+  <a href="/position/{{ symbol }}?account={{ active_account.id }}"
+     style="color:rgba(0,212,255,.5);text-decoration:none">the full position page</a>.
 </div>
 
 {% endblock %}
@@ -561,7 +489,7 @@ function togglePlanEdit(id) {
   if (viewRow) viewRow.style.opacity = editing ? '1' : '0.4';
 }
 
-function recalcPlanShares(id) {
+function recalcShares(id) {
   const price  = parseFloat(document.getElementById('pe-price-'  + id)?.value);
   const gbp    = parseFloat(document.getElementById('pe-gbp-'    + id)?.value);
   const fx     = parseFloat(document.getElementById('pe-fx-'     + id)?.value);
@@ -570,42 +498,5 @@ function recalcPlanShares(id) {
     sharesEl.value = ((gbp * fx) / price).toFixed(3);
   }
 }
-
-// Quick-log-entry form
-function qleRecalc() {
-  const mrh   = parseFloat(document.getElementById('qle-mrh').value);
-  const level = parseFloat(document.getElementById('qle-level').value);
-  const hint  = document.getElementById('qle-hint');
-  if (mrh > 0 && level > 0) {
-    const price = mrh * (1 - level / 100);
-    document.getElementById('qle-price').value = price.toFixed(2);
-    if (hint) hint.textContent = '$' + price.toFixed(2) + ' from MRH';
-    qleCalcShares();
-  }
-}
-
-function qleCalcShares() {
-  const price  = parseFloat(document.getElementById('qle-price').value);
-  const gbp    = parseFloat(document.getElementById('qle-gbp').value);
-  const fx     = parseFloat(document.getElementById('qle-fx').value);
-  if (price > 0 && gbp > 0 && fx > 0) {
-    document.getElementById('qle-shares').value = ((gbp * fx) / price).toFixed(3);
-  }
-}
-
-// Live price update
-(function() {
-  const sym = {{ symbol | tojson }};
-  const plEl = document.getElementById('plan-pl');
-  if (!plEl) return;
-  fetch('/api/prices?symbols=' + encodeURIComponent(sym))
-    .then(r => r.json())
-    .then(data => {
-      const d = data[sym];
-      if (!d || !d.price) return;
-      // Update the P&L based on live price (avg from summary strip)
-      const avgEl = document.querySelector('[data-avg-price]');
-    }).catch(() => {});
-})();
 </script>
 {% endblock %}
