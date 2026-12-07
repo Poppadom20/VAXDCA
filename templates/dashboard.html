@@ -99,47 +99,44 @@
            data-fx="{{ fx_rate }}"
            data-targets="{% for t in pos.exit_targets %}{{ t.price_usd }}:{{ t.label }}{% if not loop.last %},{% endif %}{% endfor %}">
 
-        {# Header row #}
-        <div class="d-flex justify-content-between align-items-start mb-2">
+        {# Header: symbol + name #}
+        <div class="d-flex justify-content-between align-items-start mb-3">
           <div>
             <a href="/position/{{ pos.symbol }}?account={{ pos.account_id }}"
-               class="text-white text-decoration-none fw-bold" style="font-size:1.05rem">
+               class="text-white text-decoration-none fw-bold" style="font-size:1.1rem">
               {{ pos.symbol }}
             </a>
             <span style="color:rgba(255,255,255,.35);font-size:0.78rem;margin-left:.5rem">{{ pos.name }}</span>
-            {% if pos.sector %}
-            <span style="font-size:0.62rem;color:rgba(255,255,255,.25);margin-left:.4rem">· {{ pos.sector }}</span>
-            {% endif %}
-            <span style="font-size:0.62rem;color:rgba(255,255,255,.2);margin-left:.4rem">{{ pos.account_name }}</span>
-          </div>
-          <div class="text-end">
-            <div class="fw-bold pos-price" style="font-size:1.15rem;color:#00d4ff" data-sym="{{ pos.symbol }}">
-              {{ fmt_usd(pos.cached_price) if pos.cached_price else '…' }}
-            </div>
-            <div class="pos-day-chg" style="font-size:0.72rem;color:rgba(255,255,255,.3)" data-sym="{{ pos.symbol }}"></div>
-            <div class="pos-pl fw-bold mt-1" style="font-size:0.82rem" data-sym="{{ pos.symbol }}">
-              <span style="font-size:.6rem;color:rgba(255,255,255,.25);font-weight:400">P&amp;L vs avg</span>
+            <div class="mt-1" style="font-size:0.65rem;color:rgba(255,255,255,.22)">
+              {% if pos.sector %}{{ pos.sector }} · {% endif %}{{ pos.account_name }}
             </div>
           </div>
         </div>
 
-        {# Stats row #}
-        <div class="d-flex flex-wrap gap-3 mb-2" style="font-size:0.78rem">
-          <div>
-            <span class="g-label">Shares</span>
-            <span style="color:rgba(255,255,255,.7)">{{ pos.total_shares }}</span>
+        {# Price / Avg / P&L block #}
+        <div class="d-flex gap-0 mb-3" style="border:1px solid rgba(255,255,255,.07);border-radius:10px;overflow:hidden">
+          <div style="flex:1;padding:.65rem .9rem;border-right:1px solid rgba(255,255,255,.07)">
+            <div class="g-label">Current Price</div>
+            <div class="fw-bold pos-price" style="font-size:1.2rem;color:#00d4ff" data-sym="{{ pos.symbol }}">
+              {{ fmt_usd(pos.cached_price) if pos.cached_price else '…' }}
+            </div>
+            <div class="pos-day-chg" style="font-size:0.72rem;color:rgba(255,255,255,.3);margin-top:2px" data-sym="{{ pos.symbol }}"></div>
           </div>
-          <div>
-            <span class="g-label">Avg Entry</span>
-            <span style="color:rgba(255,255,255,.7)">{{ fmt_usd(avg) }}</span>
+          <div style="flex:1;padding:.65rem .9rem;border-right:1px solid rgba(255,255,255,.07)">
+            <div class="g-label">Avg Entry</div>
+            <div class="fw-bold" style="font-size:1.2rem;color:rgba(255,255,255,.75)">{{ fmt_usd(avg) }}</div>
+            <div style="font-size:0.68rem;color:rgba(255,255,255,.25);margin-top:2px">
+              {{ pos.total_shares }} shares · {{ pos.num_entries_filled }} entr{{ 'y' if pos.num_entries_filled == 1 else 'ies' }}
+            </div>
           </div>
-          <div>
-            <span class="g-label">Invested</span>
-            <span style="color:rgba(255,255,255,.7)">{{ fmt_gbp(pos.total_gbp_invested) }}</span>
-          </div>
-          <div>
-            <span class="g-label">Entries</span>
-            <span style="color:rgba(255,255,255,.7)">{{ pos.num_entries_filled }} filled</span>
+          <div style="flex:1;padding:.65rem .9rem">
+            <div class="g-label">P&amp;L (unrealised)</div>
+            <div class="pos-pl fw-bold" style="font-size:1.1rem" data-sym="{{ pos.symbol }}">
+              <span style="color:rgba(255,255,255,.2);font-size:.8rem">loading…</span>
+            </div>
+            <div style="font-size:0.68rem;color:rgba(255,255,255,.25);margin-top:2px">
+              {{ fmt_gbp(pos.total_gbp_invested) }} invested
+            </div>
           </div>
         </div>
 
@@ -274,10 +271,10 @@
         const plGbp = gbp * (plPct / 100);
         const col   = plPct >= 0 ? '#00ff88' : '#ff4466';
         const sign  = plPct >= 0 ? '+' : '';
+        const gbpStr = `${sign}${plGbp >= 0 ? '£' : '-£'}${Math.abs(plGbp).toFixed(0)}`;
         plEl.innerHTML = `
-          <span style="font-size:.6rem;color:rgba(255,255,255,.25);font-weight:400">P&L vs avg $${avg.toFixed(2)}</span><br>
-          <span style="color:${col}">${sign}${plPct.toFixed(2)}%</span>
-          <span style="font-size:.78rem;color:${col};opacity:.85">${sign}${plGbp >= 0 ? '£' : '-£'}${Math.abs(plGbp).toFixed(0)}</span>`;
+          <span style="color:${col};font-size:1.2rem">${sign}${plPct.toFixed(2)}%</span>
+          <span style="display:block;color:${col};font-size:.9rem;opacity:.9;margin-top:1px">${gbpStr}</span>`;
         totalPlGbp      += plGbp;
         totalInvestedGbp += gbp;
       }
