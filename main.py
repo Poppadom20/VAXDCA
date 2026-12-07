@@ -384,6 +384,108 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
     })
 
 
+@app.get("/position/{symbol}/plan", response_class=HTMLResponse)
+async def position_plan(request: Request, symbol: str, account: int = Query(default=1)):
+    """My personal DCA plan — shows calculator tables per MRH the user traded off."""
+    symbol = symbol.upper()
+    item = db.get_watchlist_item(symbol)
+    stock = db.get_stock(symbol)
+    accounts = db.get_accounts()
+    active_account = db.get_account(account) or accounts[0]
+
+    if not item and not stock:
+        raise HTTPException(status_code=404, detail=f"{symbol} not found")
+    if not item:
+        item = {"symbol": symbol, "name": (stock or {}).get("name", symbol), "signal_status": "no_mrh"}
+
+    fx = fetcher.get_gbp_usd()
+    per_stock_gbp = _per_stock_gbp(active_account)
+    calc_pct = item.get("calculator_pct") or 40
+    current_mrh = item.get("mrh_price") or 0
+    current_price = item.get("current_price") or 0
+
+    positions = db.get_positions(symbol, account_id=active_account["id"])
+
+    # Group entries by the MRH they were traded off
+    # Key: mrh_price (float); entries with no mrh_used use the current MRH
+    mrh_map: dict = {}  # {mrh_price: [entry, ...]}
+    for p in positions:
+        mrh = p.get("mrh_used") or current_mrh or None
+        if mrh:
+            mrh = round(float(mrh), 2)
+        key = mrh
+        mrh_map.setdefault(key, []).append(p)
+
+    # Build a plan for each unique MRH, sorted descending (oldest MRH first = highest price)
+    mrh_plans = []
+    for mrh_key in sorted(mrh_map.keys(), key=lambda x: (x is None, -(x or 0))):
+        entries = mrh_map[mrh_key]
+        calc = None
+        if mrh_key:
+            try:
+                calc = analysis.build_calculator(
+                    symbol=symbol,
+                    mrh_price=mrh_key,
+                    calculator_pct=calc_pct,
+                    total_gbp=per_stock_gbp,
+                    fx_rate=fx,
+                )
+                # Annotate each calc row with the matching logged entry (if any)
+                # Match by: entry whose entry_level is within 3pp of calc level
+                for ce in calc["entries"]:
+                    best = None
+                    best_dist = 999
+                    for e in entries:
+                        dist = abs(e["entry_level"] - ce["level"])
+                        if dist < 0.035 and dist < best_dist:  # within 3.5pp
+                            best_dist = dist
+                            best = e
+                    ce["logged"] = best
+                    if best and mrh_key:
+                        # Actual drop % from this MRH
+                        ce["logged"]["actual_drop_pct"] = round(
+                            (best["entry_price_usd"] / mrh_key - 1) * 100, 1
+                        )
+            except Exception:
+                pass
+
+        # Entries that didn't match any calc level
+        matched_ids = set()
+        if calc:
+            for ce in calc["entries"]:
+                if ce.get("logged"):
+                    matched_ids.add(ce["logged"]["id"])
+        orphan_entries = [e for e in entries if e["id"] not in matched_ids]
+        for e in orphan_entries:
+            if mrh_key:
+                e["actual_drop_pct"] = round((e["entry_price_usd"] / mrh_key - 1) * 100, 1)
+
+        mrh_plans.append({
+            "mrh_price": mrh_key,
+            "calc": calc,
+            "entries": entries,
+            "orphan_entries": orphan_entries,
+        })
+
+    summary = analysis.compute_position_summary(positions)
+
+    return templates.TemplateResponse(request, "plan.html", {
+        "symbol": symbol,
+        "item": item,
+        "stock": stock or {},
+        "accounts": accounts,
+        "active_account": active_account,
+        "fx_rate": fx,
+        "per_stock_gbp": per_stock_gbp,
+        "calc_pct": calc_pct,
+        "current_mrh": current_mrh,
+        "current_price": current_price,
+        "mrh_plans": mrh_plans,
+        "summary": summary,
+        "positions": positions,
+    })
+
+
 @app.post("/position/{symbol}/set-calculator")
 async def set_calculator(symbol: str, calculator_pct: int = Form(...)):
     symbol = symbol.upper()
