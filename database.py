@@ -297,6 +297,22 @@ def get_positions(symbol=None, account_id=None):
         ).fetchall()]
 
 
+def update_position(position_id: int, symbol: str, entry_level: float,
+                    entry_price_usd: float, shares_bought: float,
+                    amount_gbp: float, amount_usd: float, fx_rate: float,
+                    entry_date: str, notes: str = ""):
+    with get_conn() as conn:
+        conn.execute("""
+            UPDATE positions
+            SET entry_level=?, entry_price_usd=?, shares_bought=?,
+                amount_gbp=?, amount_usd=?, fx_rate=?, entry_date=?, notes=?
+            WHERE id=? AND symbol=?
+        """, (entry_level, entry_price_usd, shares_bought,
+              amount_gbp, amount_usd, fx_rate, entry_date, notes,
+              position_id, symbol.upper()))
+        conn.commit()
+
+
 def delete_position(position_id: int, symbol: str = None):
     with get_conn() as conn:
         if symbol:

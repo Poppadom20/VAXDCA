@@ -466,6 +466,36 @@ async def delete_position_entry(symbol: str, entry_id: int):
     return RedirectResponse(url=f"/position/{symbol.upper()}", status_code=303)
 
 
+@app.post("/position/{symbol}/edit-entry/{entry_id}")
+async def edit_position_entry(
+    symbol: str,
+    entry_id: int,
+    entry_level: float = Form(...),
+    entry_price_usd: float = Form(...),
+    shares_bought: float = Form(...),
+    amount_gbp: float = Form(...),
+    fx_rate: float = Form(...),
+    entry_date: str = Form(...),
+    notes: str = Form(""),
+    account_id: int = Form(default=1),
+):
+    symbol = symbol.upper()
+    amount_usd = amount_gbp * fx_rate
+    db.update_position(
+        position_id=entry_id,
+        symbol=symbol,
+        entry_level=entry_level / 100.0,
+        entry_price_usd=entry_price_usd,
+        shares_bought=shares_bought,
+        amount_gbp=amount_gbp,
+        amount_usd=amount_usd,
+        fx_rate=fx_rate,
+        entry_date=entry_date,
+        notes=notes,
+    )
+    return RedirectResponse(url=f"/position/{symbol}?account={account_id}", status_code=303)
+
+
 # ---------------------------------------------------------------------------
 # Manual scan triggers
 # ---------------------------------------------------------------------------
