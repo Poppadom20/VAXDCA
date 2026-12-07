@@ -97,6 +97,25 @@
       Now: <strong style="color:#00d4ff">${{ "%.2f"|format(current_price) }}</strong>
     </span>
     {% endif %}
+
+    {# Calculator selector — drives which drop levels are shown #}
+    <form method="post" action="/position/{{ symbol }}/set-calculator"
+          class="d-flex align-items-center gap-1">
+      <input type="hidden" name="account" value="{{ active_account.id }}">
+      <input type="hidden" name="redirect_to" value="plan">
+      <label style="font-size:.7rem;color:rgba(255,255,255,.35);white-space:nowrap">
+        Calculator
+      </label>
+      <select name="calculator_pct" onchange="this.form.submit()"
+              class="form-select form-select-sm"
+              style="background:#1a1d24;border-color:rgba(255,255,255,.15);color:#e8eaf0;
+                     width:auto;font-size:.78rem;padding:.25rem .6rem">
+        {% for pct in [40, 50, 70, 80, 90] %}
+        <option value="{{ pct }}" {{ 'selected' if calc_pct == pct }}>{{ pct }}%</option>
+        {% endfor %}
+      </select>
+    </form>
+
     <a href="/position/{{ symbol }}?account={{ active_account.id }}" class="btn btn-sm btn-outline-secondary">
       ← Full position page
     </a>

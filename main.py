@@ -487,12 +487,19 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
 
 
 @app.post("/position/{symbol}/set-calculator")
-async def set_calculator(symbol: str, calculator_pct: int = Form(...)):
+async def set_calculator(
+    symbol: str,
+    calculator_pct: int = Form(...),
+    account: int = Form(default=1),
+    redirect_to: str = Form(default="position"),
+):
     symbol = symbol.upper()
     if calculator_pct not in CALCULATORS:
         raise HTTPException(status_code=400, detail="Invalid calculator")
     db.upsert_watchlist(symbol, {"calculator_pct": calculator_pct})
-    return RedirectResponse(url=f"/position/{symbol}", status_code=303)
+    if redirect_to == "plan":
+        return RedirectResponse(url=f"/position/{symbol}/plan?account={account}", status_code=303)
+    return RedirectResponse(url=f"/position/{symbol}?account={account}", status_code=303)
 
 
 @app.post("/position/{symbol}/set-mrh")
