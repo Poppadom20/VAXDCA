@@ -643,7 +643,8 @@ async def trigger_fundamental_scan():
 @app.post("/scan/watchlist-fundamentals")
 async def trigger_watchlist_fundamental_scan():
     scheduler.trigger_watchlist_fundamental_scan()
-    return JSONResponse({"status": "started", "message": "Watchlist fundamentals scan running"})
+    total = len(db.get_watchlist())
+    return JSONResponse({"status": "started", "message": "Watchlist fundamentals scan running", "total": total})
 
 
 @app.post("/scan/prices")

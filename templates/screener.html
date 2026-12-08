@@ -8,7 +8,7 @@
     <small class="text-muted">{{ (stocks|length) + (hot_stocks|length) }} fundamental passes · hover a symbol for chart</small>
   </div>
   <div class="d-flex gap-2">
-    <button class="btn btn-sm btn-vax" onclick="triggerScan('fundamentals')">
+    <button class="btn btn-sm btn-vax" onclick="triggerScan('watchlist-fundamentals', event)">
       <i class="bi bi-search"></i> Re-scan
     </button>
   </div>
