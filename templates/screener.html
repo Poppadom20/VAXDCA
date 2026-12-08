@@ -50,14 +50,14 @@
   </div>
   <div class="card" style="border-color:rgba(0,230,118,.25)!important;box-shadow:0 0 24px rgba(0,230,118,.07)">
     <div class="card-body p-0 table-responsive-mobile">
-      <table class="table table-dark table-hover mb-0">
+      <table class="table table-dark table-hover mb-0 vax-sortable" id="hot-table">
         <thead><tr>
-          <th>Symbol</th><th>Name</th><th>Sector</th>
-          <th>Price</th>
-          <th>ROE</th><th>ROI</th><th>ROA</th>
-          <th>EPS YR</th><th>EPS NY</th><th>PEG</th><th>D/E</th>
-          <th>MRH Price</th><th>Drop</th><th>Calculator</th>
-          <th>Status</th><th></th>
+          <th data-col="0">Symbol</th><th data-col="1">Name</th><th data-col="2">Sector</th>
+          <th data-col="3">Price</th>
+          <th data-col="4">ROE</th><th data-col="5">ROI</th><th data-col="6">ROA</th>
+          <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">PEG</th><th data-col="10">D/E</th>
+          <th data-col="11">MRH Price</th><th data-col="12" class="sort-active sort-desc">Drop ▼</th><th data-col="13">Calculator</th>
+          <th data-col="14">Status</th><th></th>
         </tr></thead>
         <tbody>
         {% for s in hot_stocks %}
@@ -123,15 +123,15 @@
 <div class="card">
   <div class="card-body p-0">
     <div class="table-responsive">
-      <table class="table table-dark table-hover table-sm mb-0">
+      <table class="table table-dark table-hover table-sm mb-0 vax-sortable" id="all-table">
         <thead>
           <tr>
-            <th>Symbol</th><th>Name</th><th>Sector</th>
-            <th>Price</th>
-            <th>ROE</th><th>ROI</th><th>ROA</th>
-            <th>EPS YR</th><th>EPS NY</th><th>EPS 5Y</th>
-            <th>PEG</th><th>D/E</th><th>Inst%</th>
-            <th>Mkt Cap</th><th>MRH</th><th>Drop</th><th>Calc</th><th>Signal</th><th></th>
+            <th data-col="0">Symbol</th><th data-col="1">Name</th><th data-col="2">Sector</th>
+            <th data-col="3">Price</th>
+            <th data-col="4">ROE</th><th data-col="5">ROI</th><th data-col="6">ROA</th>
+            <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">EPS 5Y</th>
+            <th data-col="10">PEG</th><th data-col="11">D/E</th><th data-col="12">Inst%</th>
+            <th data-col="13">Mkt Cap</th><th data-col="14">MRH</th><th data-col="15" class="sort-active sort-desc">Drop ▼</th><th data-col="16">Calc</th><th data-col="17">Signal</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -241,7 +241,75 @@
 {% endblock %}
 
 {% block extra_js %}
+<style>
+.vax-sortable thead th[data-col] {
+  cursor: pointer; user-select: none; white-space: nowrap;
+}
+.vax-sortable thead th[data-col]:hover { color: #00d4ff; }
+.vax-sortable thead th.sort-active { color: #00d4ff; }
+.vax-sortable thead th[data-col]::after { content: ' ⇅'; opacity: .25; font-size: .7em; }
+.vax-sortable thead th.sort-active::after { content: ''; }
+</style>
 <script>
+// ── Table column sort ────────────────────────────────────────────────────────
+(function () {
+  function cellVal(td) {
+    const t = td ? td.textContent.trim() : '';
+    // Strip %, $, £, commas; handle '—' and 'N/A' as null (sort to end)
+    if (!t || t === '—' || t === 'N/A' || t === '…') return null;
+    const n = parseFloat(t.replace(/[%$£,]/g, ''));
+    return isNaN(n) ? t.toLowerCase() : n;
+  }
+
+  document.querySelectorAll('table.vax-sortable').forEach(table => {
+    const state = { col: null, asc: true };
+
+    table.querySelectorAll('thead th[data-col]').forEach(th => {
+      // Set initial state from class
+      if (th.classList.contains('sort-active')) {
+        state.col = +th.dataset.col;
+        state.asc = th.classList.contains('sort-asc');
+      }
+
+      th.addEventListener('click', () => {
+        const col = +th.dataset.col;
+        if (state.col === col) {
+          state.asc = !state.asc;
+        } else {
+          state.col = col;
+          state.asc = false; // default: highest first (desc)
+        }
+
+        // Update header indicators
+        table.querySelectorAll('thead th[data-col]').forEach(h => {
+          h.classList.remove('sort-active', 'sort-asc', 'sort-desc');
+          h.textContent = h.textContent.replace(/ [▲▼]$/, '');
+        });
+        th.classList.add('sort-active', state.asc ? 'sort-asc' : 'sort-desc');
+        th.textContent = th.textContent + (state.asc ? ' ▲' : ' ▼');
+
+        // Sort tbody rows
+        const tbody = table.tBodies[0];
+        const rows = [...tbody.rows];
+        rows.sort((a, b) => {
+          const av = cellVal(a.cells[col]);
+          const bv = cellVal(b.cells[col]);
+          if (av === null && bv === null) return 0;
+          if (av === null) return 1;
+          if (bv === null) return -1;
+          if (typeof av === 'number' && typeof bv === 'number') {
+            return state.asc ? av - bv : bv - av;
+          }
+          return state.asc
+            ? String(av).localeCompare(String(bv))
+            : String(bv).localeCompare(String(av));
+        });
+        rows.forEach(r => tbody.appendChild(r));
+      });
+    });
+  });
+})();
+
 // ── Live price loader ────────────────────────────────────────────────────────
 (function () {
   const cells = document.querySelectorAll('td.live-price[data-sym]');
