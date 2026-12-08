@@ -242,13 +242,9 @@
 
 {% block extra_js %}
 <style>
-.vax-sortable thead th[data-col] {
-  cursor: pointer; user-select: none; white-space: nowrap;
-}
+.vax-sortable thead th[data-col] { cursor: pointer; user-select: none; }
 .vax-sortable thead th[data-col]:hover { color: #00d4ff; }
-.vax-sortable thead th.sort-active { color: #00d4ff; }
-.vax-sortable thead th[data-col]::after { content: ' ⇅'; opacity: .25; font-size: .7em; }
-.vax-sortable thead th.sort-active::after { content: ''; }
+.vax-sortable thead th.sort-active { color: #00d4ff; white-space: nowrap; }
 </style>
 <script>
 // ── Table column sort ────────────────────────────────────────────────────────
