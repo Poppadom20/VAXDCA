@@ -192,8 +192,10 @@ def fetch_fundamentals(symbol: str) -> dict:
     # ROI: Net Income / (Equity + LT Debt)
     roi = _calc_roi(t)
 
-    # EPS growth: This Year from income stmt (actual), Next/5yr from analyst estimates
-    eps_ttm, eps_next_yr, eps_5yr = _fetch_eps_growth(t)
+    # EPS growth: This Year = epsCurrentYear estimate vs prior year actual EPS
+    # (matches Finviz 'EPS This Y'). Next/5yr from analyst growth estimates.
+    eps_current_yr_est = _safe(info.get("epsCurrentYear"))
+    eps_ttm, eps_next_yr, eps_5yr = _fetch_eps_growth(t, eps_current_yr_est)
 
     # Forward PEG = forwardPE / (eps_5yr * 100)
     # Finviz uses 5-year forward EPS growth (LTG) for PEG, not 1-year next-year growth.
@@ -358,37 +360,56 @@ def _calc_roi(ticker) -> Optional[float]:
     return None
 
 
-def _fetch_eps_growth(ticker) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+def _fetch_eps_growth(ticker, eps_current_yr_est: Optional[float] = None) -> Tuple[Optional[float], Optional[float], Optional[float]]:
     """Return (eps_this_yr, eps_next_yr, eps_5yr).
 
-    EPS This Year: actual reported diluted EPS YoY growth from the income
-    statement (matches Finviz 'EPS This Y'). Falls back to analyst estimate
-    growth_estimates['0y'] if the income statement has fewer than 2 periods.
+    EPS This Year: current-FY consensus EPS estimate vs most recent completed
+    FY actual EPS (Net Income / shares). Matches Finviz 'EPS This Y'.
+    Falls back to growth_estimates['0y'] if data is unavailable.
 
-    EPS Next Year / 5yr: analyst consensus from growth_estimates (same as Finviz).
+    EPS Next Year / 5yr: analyst consensus from growth_estimates.
     """
     eps_this, eps_next, eps_5yr = None, None, None
 
-    # ── EPS This Year from actual income statement (Diluted EPS) ────────────
-    try:
-        inc = ticker.income_stmt
-        if inc is not None and not inc.empty and len(inc.columns) >= 2:
-            eps_row = None
-            for label in ["Diluted EPS", "Basic EPS", "EPS"]:
-                if label in inc.index:
-                    eps_row = inc.loc[label]
-                    break
-            if eps_row is not None:
-                # columns are sorted newest→oldest
-                curr = _safe(eps_row.iloc[0])
-                prev = _safe(eps_row.iloc[1])
-                if curr is not None and prev is not None and prev != 0:
-                    eps_this = (curr - prev) / abs(prev)
-                    logger.debug(f"EPS YR from income stmt: {curr:.2f} vs {prev:.2f} = {eps_this:.2%}")
-    except Exception as e:
-        logger.debug(f"EPS YR income-stmt calc failed: {e}")
+    # ── EPS This Year: epsCurrentYear estimate vs prior actual EPS ──────────
+    if eps_current_yr_est is not None:
+        try:
+            inc = ticker.income_stmt
+            bal = ticker.balance_sheet
+            if inc is not None and not inc.empty:
+                prior_eps = None
 
-    # ── EPS Next Year and 5yr from analyst growth estimates ─────────────────
+                # Try direct per-share EPS row
+                for label in ["Diluted EPS", "Basic EPS", "EPS"]:
+                    if label in inc.index:
+                        prior_eps = _safe(inc.loc[label].iloc[0])
+                        break
+
+                # Fallback: Net Income ÷ shares outstanding
+                if prior_eps is None and bal is not None and not bal.empty:
+                    ni = None
+                    for label in ["Net Income", "Net Income Common Stockholders",
+                                   "Diluted NI Availto Com Stockholders"]:
+                        if label in inc.index:
+                            ni = _safe(inc.loc[label].iloc[0])
+                            break
+                    shares = None
+                    for label in ["Ordinary Shares Number", "Share Issued"]:
+                        if label in bal.index:
+                            shares = _safe(bal.loc[label].iloc[0])
+                            break
+                    if ni and shares:
+                        prior_eps = ni / shares
+
+                if prior_eps and prior_eps != 0:
+                    eps_this = (eps_current_yr_est - prior_eps) / abs(prior_eps)
+                    logger.debug(
+                        f"EPS YR (est vs actual): {eps_current_yr_est:.2f} vs {prior_eps:.2f} = {eps_this:.2%}"
+                    )
+        except Exception as e:
+            logger.debug(f"EPS YR est-vs-actual calc failed: {e}")
+
+    # ── EPS Next Year, 5yr, and fallback EPS This Year from growth estimates ─
     try:
         ge = ticker.growth_estimates
         if ge is not None and not ge.empty:
