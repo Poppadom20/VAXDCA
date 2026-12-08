@@ -1,6 +1,7 @@
 """
 Data fetching: NASDAQ stock list, fundamental data, price history, FX rates.
 """
+import re
 import time
 import logging
 from typing import Optional, List, Tuple
@@ -164,67 +165,121 @@ def _fetch_fmp_key_metrics(symbol: str) -> dict:
         return {}
 
 
+def _parse_finviz_pct(val: Optional[str]) -> Optional[float]:
+    """Convert Finviz percentage string like '20.37%' to decimal 0.2037."""
+    if not val or val in ('-', 'N/A', ''):
+        return None
+    try:
+        return float(val.replace('%', '').replace(',', '').strip()) / 100.0
+    except (ValueError, AttributeError):
+        return None
+
+
+def _parse_finviz_num(val: Optional[str]) -> Optional[float]:
+    """Convert Finviz number like '1.58' or '35.92B' to float."""
+    if not val or val in ('-', 'N/A', ''):
+        return None
+    try:
+        v = val.strip().replace(',', '')
+        multipliers = {'T': 1e12, 'B': 1e9, 'M': 1e6, 'K': 1e3}
+        if v[-1] in multipliers:
+            return float(v[:-1]) * multipliers[v[-1]]
+        return float(v)
+    except (ValueError, AttributeError):
+        return None
+
+
+def _fetch_finviz(symbol: str) -> dict:
+    """Fetch fundamental metrics from Finviz quote page. Returns {} on failure."""
+    try:
+        from finvizfinance.quote import finvizfinance
+        stock = finvizfinance(symbol)
+        table = stock.soup.find_all('table')[0]
+        text = table.get_text(separator='|')
+        pairs = re.findall(
+            r'([A-Za-z][A-Za-z0-9 /.()\-]+)\|+(-?[\d,.]+%?[BTKM]?|-|Yes|No|[A-Za-z]+)\|',
+            text
+        )
+        raw = {k.strip(): v.strip() for k, v in pairs if len(k.strip()) < 25}
+
+        # Also grab company name and sector from fundament
+        fundament = stock.ticker_fundament()
+
+        result = {
+            "name":             fundament.get("Company") or symbol,
+            "sector":           fundament.get("Sector") or None,
+            "market_cap_usd":   _parse_finviz_num(raw.get("Market Cap")),
+            "roe":              _parse_finviz_pct(raw.get("ROE")),
+            "roa":              _parse_finviz_pct(raw.get("ROA")),
+            # Finviz quote page shows ROIC; screener 'ROI' maps to ROIC
+            "roi":              _parse_finviz_pct(raw.get("ROIC")),
+            "eps_growth_ttm":   _parse_finviz_pct(raw.get("EPS this Y")),
+            "eps_next_yr_pct":  _parse_finviz_pct(raw.get("EPS next Y")),
+            "eps_5yr_pct":      _parse_finviz_pct(raw.get("EPS next 5Y")),
+            "peg_ratio":        _parse_finviz_num(raw.get("PEG")),
+            "debt_equity":      _parse_finviz_num(raw.get("Debt/Eq")),
+            "institutional_pct": _parse_finviz_pct(raw.get("Inst Own")),
+        }
+        logger.debug(f"{symbol}: Finviz fetch OK — ROE={result['roe']}, ROA={result['roa']}, PEG={result['peg_ratio']}")
+        return result
+    except Exception as e:
+        logger.warning(f"{symbol}: Finviz fetch failed: {e}")
+        return {}
+
+
 def fetch_fundamentals(symbol: str) -> dict:
     """
     Fetch VAX fundamental metrics for a single ticker.
     Returns dict with all metrics (None where unavailable).
-    PEG is calculated as forwardPE / (eps_next_yr * 100) to match Finviz methodology.
+    Core fundamentals (ROE/ROA/ROIC/EPS/PEG/D-E/Inst) come from Finviz;
+    company profile and analyst data come from yfinance.
     FMP fills gaps for PEG (when forward data unavailable) and ROIC.
     """
+    # ── Primary: Finviz (ROE, ROA, ROIC, EPS, PEG, D/E, Inst Own, Market Cap) ─
+    fvz = _fetch_finviz(symbol)
+
+    roe  = fvz.get("roe")
+    roa  = fvz.get("roa")
+    roi  = fvz.get("roi")
+    peg  = fvz.get("peg_ratio")
+    debt_equity     = fvz.get("debt_equity")
+    inst            = fvz.get("institutional_pct")
+    mktcap          = fvz.get("market_cap_usd")
+    eps_ttm         = fvz.get("eps_growth_ttm")
+    eps_next_yr     = fvz.get("eps_next_yr_pct")
+    eps_5yr         = fvz.get("eps_5yr_pct")
+    name            = fvz.get("name") or symbol
+    sector          = fvz.get("sector") or ""
+
+    # ── yfinance: company profile + analyst data (not on Finviz quote page) ─
     try:
         t = yf.Ticker(symbol)
         info = t.info or {}
     except Exception as e:
         logger.warning(f"{symbol}: yfinance info failed: {e}")
-        return _empty_fundamentals(symbol)
+        info = {}
+        t = None
 
-    roe = _safe(info.get("returnOnEquity"))
-    roa = _safe(info.get("returnOnAssets"))
-    inst = _safe(info.get("heldPercentInstitutions"))
-    mktcap = _safe(info.get("marketCap"))
-    name = info.get("longName") or info.get("shortName") or symbol
-    sector = info.get("sector", "")
-
-    # D/E: yfinance reports as percentage (e.g. 40 = 40%), normalise to decimal
-    de_raw = _safe(info.get("debtToEquity"))
-    debt_equity = de_raw / 100.0 if de_raw is not None else None
-
-    # ROI: Net Income / (Equity + LT Debt)
-    roi = _calc_roi(t)
-
-    # EPS growth: This Year = epsCurrentYear estimate vs prior year actual EPS
-    # (matches Finviz 'EPS This Y'). Next/5yr from analyst growth estimates.
-    eps_current_yr_est = _safe(info.get("epsCurrentYear"))
-    eps_ttm, eps_next_yr, eps_5yr = _fetch_eps_growth(t, eps_current_yr_est)
-
-    # Forward PEG = forwardPE / (eps_5yr * 100)
-    # Finviz uses 5-year forward EPS growth (LTG) for PEG, not 1-year next-year growth.
-    # e.g. ERO: forwardPE 4.76 / 5yr growth 28.17% = 0.17 matches Finviz exactly.
-    forward_pe = _safe(info.get("forwardPE"))
-    peg = None
-    if forward_pe is not None and eps_5yr is not None and eps_5yr > 0:
-        peg = forward_pe / (eps_5yr * 100)
-        logger.debug(f"{symbol}: forward PEG = {forward_pe:.1f} / 5yr {eps_5yr*100:.1f}% = {peg:.2f}")
-    elif forward_pe is not None and eps_next_yr is not None and eps_next_yr > 0:
-        peg = forward_pe / (eps_next_yr * 100)
-        logger.debug(f"{symbol}: forward PEG (1yr fallback) = {forward_pe:.1f} / {eps_next_yr*100:.1f}% = {peg:.2f}")
-
-    # FMP fallback for PEG (when forwardPE or eps_next_yr unavailable) and ROIC
-    needs_fmp = peg is None or roi is None
-    if needs_fmp and FMP_API_KEY:
-        fmp = _fetch_fmp_key_metrics(symbol)
-        if peg is None:
-            peg = fmp.get("peg_ratio")
-            if peg is not None:
-                logger.debug(f"{symbol}: PEG filled from FMP ({peg:.2f})")
-        if roi is None:
-            roi = fmp.get("roic")
-            if roi is not None:
-                logger.debug(f"{symbol}: ROIC filled from FMP ({roi:.2%})")
-        if debt_equity is None:
-            debt_equity = fmp.get("debt_equity")
-
-    # Last resort: yfinance trailing pegRatio (less accurate but better than nothing)
+    # Fill in anything Finviz didn't return
+    if roe is None:      roe  = _safe(info.get("returnOnEquity"))
+    if roa is None:      roa  = _safe(info.get("returnOnAssets"))
+    if inst is None:     inst = _safe(info.get("heldPercentInstitutions"))
+    if mktcap is None:   mktcap = _safe(info.get("marketCap"))
+    if not name or name == symbol:
+        name = info.get("longName") or info.get("shortName") or symbol
+    if not sector:
+        sector = info.get("sector", "")
+    if roi is None and t is not None:
+        roi = _calc_roi(t)
+    if debt_equity is None:
+        de_raw = _safe(info.get("debtToEquity"))
+        debt_equity = de_raw / 100.0 if de_raw is not None else None
+    if eps_ttm is None or eps_next_yr is None:
+        eps_current_yr_est = _safe(info.get("epsCurrentYear"))
+        _ttm, _next, _5yr = _fetch_eps_growth(t, eps_current_yr_est) if t else (None, None, None)
+        if eps_ttm is None:     eps_ttm     = _ttm
+        if eps_next_yr is None: eps_next_yr = _next
+        if eps_5yr is None:     eps_5yr     = _5yr
     if peg is None:
         peg = _safe(info.get("pegRatio"))
 
@@ -234,12 +289,10 @@ def fetch_fundamentals(symbol: str) -> dict:
     website     = info.get("website") or None
     employees   = info.get("fullTimeEmployees") or None
 
-    # First trade year — from firstTradeDateMilliseconds (ms since epoch)
     first_trade_year = None
     ftd_ms = info.get("firstTradeDateMilliseconds")
     if ftd_ms:
         try:
-            from datetime import timezone
             first_trade_year = datetime.utcfromtimestamp(int(ftd_ms) / 1000).year
         except Exception:
             pass
@@ -252,26 +305,23 @@ def fetch_fundamentals(symbol: str) -> dict:
     analyst_target_high = _safe(info.get("targetHighPrice"))
     analyst_target_low  = _safe(info.get("targetLowPrice"))
 
-    # Rating breakdown from most recent period (0m = current month)
     analyst_strong_buy = analyst_buy = analyst_hold = analyst_sell = analyst_strong_sell = None
     try:
-        recs = t.recommendations
-        if recs is not None and not recs.empty:
-            current = recs[recs["period"] == "0m"]
-            if current.empty:
-                current = recs.iloc[[0]]
-            row = current.iloc[0]
-            analyst_strong_buy  = int(row.get("strongBuy",  0))
-            analyst_buy         = int(row.get("buy",         0))
-            analyst_hold        = int(row.get("hold",        0))
-            analyst_sell        = int(row.get("sell",        0))
-            analyst_strong_sell = int(row.get("strongSell",  0))
-            # Use the breakdown total as analyst_count — it reflects the ratings
-            # coverage. numberOfAnalystOpinions counts EPS estimate coverage,
-            # which is a different (usually smaller) analyst pool.
-            breakdown_total = analyst_strong_buy + analyst_buy + analyst_hold + analyst_sell + analyst_strong_sell
-            if breakdown_total > 0:
-                analyst_count = breakdown_total
+        if t is not None:
+            recs = t.recommendations
+            if recs is not None and not recs.empty:
+                current = recs[recs["period"] == "0m"]
+                if current.empty:
+                    current = recs.iloc[[0]]
+                row = current.iloc[0]
+                analyst_strong_buy  = int(row.get("strongBuy",  0))
+                analyst_buy         = int(row.get("buy",         0))
+                analyst_hold        = int(row.get("hold",        0))
+                analyst_sell        = int(row.get("sell",        0))
+                analyst_strong_sell = int(row.get("strongSell",  0))
+                breakdown_total = analyst_strong_buy + analyst_buy + analyst_hold + analyst_sell + analyst_strong_sell
+                if breakdown_total > 0:
+                    analyst_count = breakdown_total
     except Exception as e:
         logger.debug(f"Analyst recommendations fetch failed: {e}")
 
