@@ -56,8 +56,8 @@
           <th data-col="3">Price</th>
           <th data-col="4">ROE</th><th data-col="5">ROI</th><th data-col="6">ROA</th>
           <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">PEG</th><th data-col="10">D/E</th>
-          <th data-col="11">MRH Price</th><th data-col="12" class="sort-active sort-desc">Drop ▼</th><th data-col="13">Calculator</th>
-          <th data-col="14">Status</th><th></th>
+          <th data-col="11">Mkt Cap</th><th data-col="12">MRH Price</th><th data-col="13" class="sort-active sort-desc">Drop ▼</th><th data-col="14">Calculator</th>
+          <th data-col="15">Status</th><th></th>
         </tr></thead>
         <tbody>
         {% for s in hot_stocks %}
@@ -84,6 +84,13 @@
             {{ "%.2f"|format(s.peg_ratio) if s.peg_ratio else 'N/A' }}
           </td>
           <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.4 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+          <td class="text-muted small">
+            {% if s.market_cap_usd %}
+              {% if s.market_cap_usd >= 1e12 %}{{ "%.1f"|format(s.market_cap_usd/1e12) }}T
+              {% elif s.market_cap_usd >= 1e9 %}{{ "%.1f"|format(s.market_cap_usd/1e9) }}B
+              {% else %}{{ "%.0f"|format(s.market_cap_usd/1e6) }}M{% endif %}
+            {% else %}—{% endif %}
+          </td>
           <td class="text-muted small">{{ fmt_usd(s.mrh_price) if s.mrh_price else '—' }}</td>
           <td class="fw-bold {% if s.signal_status == 'ready' %}text-vax{% elif s.signal_status == 'approaching' %}text-warning{% else %}text-danger{% endif %}">
             {% if s.current_drop_pct is not none %}{{ "%.1f"|format(s.current_drop_pct*100) }}%{% else %}—{% endif %}
