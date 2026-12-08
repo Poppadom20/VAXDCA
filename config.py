@@ -22,7 +22,9 @@ VAX_MIN_EPS_THIS_YEAR = 0.10
 VAX_MIN_EPS_NEXT_YEAR = 0.10
 VAX_MIN_EPS_5YR = 0.10
 VAX_MAX_PEG = 1.0
-VAX_MAX_DEBT_EQUITY = 0.4   # 40%
+VAX_MAX_DEBT_EQUITY = 0.35  # 35%
+VAX_MIN_QUICK_RATIO = 1.0
+VAX_MIN_CURRENT_RATIO = 2.0
 VAX_MIN_INSTITUTIONAL = 0.30  # 30%
 VAX_MAX_INSTITUTIONAL = 2.00  # effectively no cap — yfinance reports >100% for heavily
                                # shorted stocks due to short interest, which is a data

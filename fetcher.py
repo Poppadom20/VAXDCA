@@ -19,7 +19,8 @@ from config import (
     FMP_API_KEY, VAX_MIN_MARKET_CAP, HISTORY_YEARS,
     VAX_MIN_ROE, VAX_MIN_ROI, VAX_MIN_ROA,
     VAX_MIN_EPS_THIS_YEAR, VAX_MIN_EPS_NEXT_YEAR, VAX_MIN_EPS_5YR,
-    VAX_MAX_PEG, VAX_MAX_DEBT_EQUITY, VAX_MIN_INSTITUTIONAL, VAX_MAX_INSTITUTIONAL
+    VAX_MAX_PEG, VAX_MAX_DEBT_EQUITY, VAX_MIN_QUICK_RATIO, VAX_MIN_CURRENT_RATIO,
+    VAX_MIN_INSTITUTIONAL, VAX_MAX_INSTITUTIONAL
 )
 
 logger = logging.getLogger(__name__)
@@ -218,6 +219,8 @@ def _fetch_finviz(symbol: str) -> dict:
             "eps_5yr_pct":      _parse_finviz_pct(raw.get("EPS next 5Y")),
             "peg_ratio":        _parse_finviz_num(raw.get("PEG")),
             "debt_equity":      _parse_finviz_num(raw.get("Debt/Eq")),
+            "quick_ratio":      _parse_finviz_num(raw.get("Quick Ratio")),
+            "current_ratio":    _parse_finviz_num(raw.get("Current Ratio")),
             "institutional_pct": _parse_finviz_pct(raw.get("Inst Own")),
         }
         logger.debug(f"{symbol}: Finviz fetch OK — ROE={result['roe']}, ROA={result['roa']}, PEG={result['peg_ratio']}")
@@ -243,6 +246,8 @@ def fetch_fundamentals(symbol: str) -> dict:
     roi  = fvz.get("roi")
     peg  = fvz.get("peg_ratio")
     debt_equity     = fvz.get("debt_equity")
+    quick_ratio     = fvz.get("quick_ratio")
+    current_ratio   = fvz.get("current_ratio")
     inst            = fvz.get("institutional_pct")
     mktcap          = fvz.get("market_cap_usd")
     eps_ttm         = fvz.get("eps_growth_ttm")
@@ -341,6 +346,8 @@ def fetch_fundamentals(symbol: str) -> dict:
         "eps_5yr_pct": eps_5yr,
         "peg_ratio": peg,
         "debt_equity": debt_equity,
+        "quick_ratio": quick_ratio,
+        "current_ratio": current_ratio,
         "institutional_pct": inst,
         "last_fundamental_check": datetime.utcnow().isoformat(),
         "analyst_consensus":   analyst_consensus,
@@ -493,7 +500,7 @@ def _empty_fundamentals(symbol: str) -> dict:
         "name": symbol, "sector": None, "market_cap_usd": None,
         "roe": None, "roi": None, "roa": None,
         "eps_growth_ttm": None, "eps_next_yr_pct": None, "eps_5yr_pct": None,
-        "peg_ratio": None, "debt_equity": None, "institutional_pct": None,
+        "peg_ratio": None, "debt_equity": None, "quick_ratio": None, "current_ratio": None, "institutional_pct": None,
         "last_fundamental_check": datetime.utcnow().isoformat(),
     }
 
@@ -554,6 +561,8 @@ def apply_vax_filter(data: dict) -> Tuple[bool, List[str]]:
     check(data.get("peg_ratio"), "PEG", VAX_MAX_PEG, direction="max",
           is_ratio=True, skip_if_none=True)
     check(data.get("debt_equity"), "D/E", VAX_MAX_DEBT_EQUITY, direction="max", is_ratio=True)
+    check(data.get("quick_ratio"), "Quick Ratio", VAX_MIN_QUICK_RATIO, is_ratio=True, skip_if_none=True)
+    check(data.get("current_ratio"), "Current Ratio", VAX_MIN_CURRENT_RATIO, is_ratio=True, skip_if_none=True)
     check_range(data.get("institutional_pct"), "Institutional %",
                 VAX_MIN_INSTITUTIONAL, VAX_MAX_INSTITUTIONAL)
 

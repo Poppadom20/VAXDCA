@@ -36,6 +36,8 @@ def _migrate(conn):
         ("stocks", "analyst_sell",         "INTEGER"),
         ("stocks", "analyst_strong_sell",  "INTEGER"),
         ("stocks", "first_trade_year",      "INTEGER"),
+        ("stocks", "quick_ratio",           "REAL"),
+        ("stocks", "current_ratio",         "REAL"),
     ]
     for table, col, col_type in new_cols:
         try:
@@ -183,7 +185,7 @@ def upsert_stock(symbol, data: dict):
     keys = ["name", "sector", "industry", "description", "website", "employees",
             "market_cap_usd", "last_fundamental_check",
             "roe", "roi", "roa", "eps_growth_ttm", "eps_next_yr_pct", "eps_5yr_pct",
-            "peg_ratio", "debt_equity", "institutional_pct", "fundamental_pass", "fail_reasons",
+            "peg_ratio", "debt_equity", "quick_ratio", "current_ratio", "institutional_pct", "fundamental_pass", "fail_reasons",
             "analyst_consensus", "analyst_mean_score", "analyst_count",
             "analyst_target_mean", "analyst_target_high", "analyst_target_low",
             "analyst_strong_buy", "analyst_buy", "analyst_hold",

@@ -26,7 +26,9 @@
       ("bi-calendar2-plus", "EPS Next Yr",  "> 10%",   "chip--blue"),
       ("bi-calendar3",      "EPS 5yr",      "> 10%",   "chip--blue"),
       ("bi-tags",           "PEG",          "< 1",     "chip--purple"),
-      ("bi-shield-check",   "D/E",          "< 0.4",   "chip--orange"),
+      ("bi-shield-check",   "D/E",          "< 0.35",  "chip--orange"),
+      ("bi-lightning",      "Quick Ratio",  "> 1",     "chip--orange"),
+      ("bi-clipboard-check","Current Ratio","> 2",     "chip--orange"),
       ("bi-people",         "Institutional","30–90%",  "chip--pink"),
       ("bi-bar-chart-line", "Mkt Cap",      "> $1B",   "chip--cyan"),
     ] %}
@@ -55,9 +57,9 @@
           <th data-col="0">Symbol</th><th data-col="1">Name</th><th data-col="2">Sector</th>
           <th data-col="3">Price</th>
           <th data-col="4">ROE</th><th data-col="5">ROI</th><th data-col="6">ROA</th>
-          <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">PEG</th><th data-col="10">D/E</th><th data-col="11">Inst%</th>
-          <th data-col="12">Mkt Cap</th><th data-col="13">MRH Price</th><th data-col="14" class="sort-active sort-desc">Drop ▼</th><th data-col="15">Calculator</th>
-          <th data-col="16">Status</th><th></th>
+          <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">PEG</th><th data-col="10">D/E</th><th data-col="11">QR</th><th data-col="12">CR</th><th data-col="13">Inst%</th>
+          <th data-col="14">Mkt Cap</th><th data-col="15">MRH Price</th><th data-col="16" class="sort-active sort-desc">Drop ▼</th><th data-col="17">Calculator</th>
+          <th data-col="18">Status</th><th></th>
         </tr></thead>
         <tbody>
         {% for s in hot_stocks %}
@@ -83,7 +85,9 @@
           <td class="{{ 'text-vax' if s.peg_ratio and s.peg_ratio < 1 else 'text-danger' }}">
             {{ "%.2f"|format(s.peg_ratio) if s.peg_ratio else 'N/A' }}
           </td>
-          <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.4 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+          <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.35 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+          <td class="{{ 'text-vax' if s.quick_ratio and s.quick_ratio >= 1.0 else ('text-muted' if not s.quick_ratio else 'text-danger') }}">{{ "%.2f"|format(s.quick_ratio) if s.quick_ratio else '—' }}</td>
+          <td class="{{ 'text-vax' if s.current_ratio and s.current_ratio >= 2.0 else ('text-muted' if not s.current_ratio else 'text-danger') }}">{{ "%.2f"|format(s.current_ratio) if s.current_ratio else '—' }}</td>
           <td class="{{ 'text-vax' if s.institutional_pct and 0.3 <= s.institutional_pct <= 0.9 else 'text-danger' }}">{{ fmt_pct(s.institutional_pct) }}</td>
           <td class="text-muted small">
             {% if s.market_cap_usd %}
@@ -138,8 +142,8 @@
             <th data-col="3">Price</th>
             <th data-col="4">ROE</th><th data-col="5">ROI</th><th data-col="6">ROA</th>
             <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">EPS 5Y</th>
-            <th data-col="10">PEG</th><th data-col="11">D/E</th><th data-col="12">Inst%</th>
-            <th data-col="13">Mkt Cap</th><th data-col="14">MRH</th><th data-col="15" class="sort-active sort-desc">Drop ▼</th><th data-col="16">Calc</th><th data-col="17">Signal</th><th></th>
+            <th data-col="10">PEG</th><th data-col="11">D/E</th><th data-col="12">QR</th><th data-col="13">CR</th><th data-col="14">Inst%</th>
+            <th data-col="15">Mkt Cap</th><th data-col="16">MRH</th><th data-col="17" class="sort-active sort-desc">Drop ▼</th><th data-col="18">Calc</th><th data-col="19">Signal</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -169,7 +173,9 @@
           <td class="{{ 'text-vax' if s.peg_ratio and s.peg_ratio < 1 else 'text-danger' }}">
             {{ "%.2f"|format(s.peg_ratio) if s.peg_ratio else 'N/A' }}
           </td>
-          <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.4 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+          <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.35 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+          <td class="{{ 'text-vax' if s.quick_ratio and s.quick_ratio >= 1.0 else ('text-muted' if not s.quick_ratio else 'text-danger') }}">{{ "%.2f"|format(s.quick_ratio) if s.quick_ratio else '—' }}</td>
+          <td class="{{ 'text-vax' if s.current_ratio and s.current_ratio >= 2.0 else ('text-muted' if not s.current_ratio else 'text-danger') }}">{{ "%.2f"|format(s.current_ratio) if s.current_ratio else '—' }}</td>
           <td class="{{ 'text-vax' if s.institutional_pct and 0.3 <= s.institutional_pct <= 0.9 else 'text-danger' }}">{{ fmt_pct(s.institutional_pct) }}</td>
           <td class="text-muted small">
             {% if s.market_cap_usd %}
@@ -241,8 +247,8 @@
               <th data-col="3">Price</th>
               <th data-col="4">ROE</th><th data-col="5">ROI</th><th data-col="6">ROA</th>
               <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">EPS 5Y</th>
-              <th data-col="10" style="color:#ffc107">PEG ⚠</th><th data-col="11">D/E</th><th data-col="12">Inst%</th>
-              <th data-col="13">Mkt Cap</th>
+              <th data-col="10" style="color:#ffc107">PEG ⚠</th><th data-col="11">D/E</th><th data-col="12">QR</th><th data-col="13">CR</th><th data-col="14">Inst%</th>
+              <th data-col="15">Mkt Cap</th>
             </tr>
           </thead>
           <tbody>
@@ -274,7 +280,9 @@
             <td style="color:#ffc107;font-weight:600">
               {{ "%.2f"|format(s.peg_ratio) if s.peg_ratio else 'N/A' }}
             </td>
-            <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.4 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+            <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.35 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+            <td class="{{ 'text-vax' if s.quick_ratio and s.quick_ratio >= 1.0 else ('text-muted' if not s.quick_ratio else 'text-danger') }}">{{ "%.2f"|format(s.quick_ratio) if s.quick_ratio else '—' }}</td>
+            <td class="{{ 'text-vax' if s.current_ratio and s.current_ratio >= 2.0 else ('text-muted' if not s.current_ratio else 'text-danger') }}">{{ "%.2f"|format(s.current_ratio) if s.current_ratio else '—' }}</td>
             <td class="{{ 'text-vax' if s.institutional_pct and 0.3 <= s.institutional_pct <= 0.9 else 'text-danger' }}">{{ fmt_pct(s.institutional_pct) }}</td>
             <td class="text-muted small">
               {% if s.market_cap_usd %}
