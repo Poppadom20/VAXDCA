@@ -228,14 +228,14 @@
   </div>
 </div>
 
-{# ── Watch tier (PEG 1.0–2.0, all other criteria pass) ───────────────────── #}
+{# ── Watch tier (passes hard criteria; at most 2 of 6 growth criteria failing) ── #}
 {% if watch_stocks %}
 <div class="mt-4">
   <div class="d-flex align-items-center gap-2 mb-2">
     <i class="bi bi-eye-fill" style="color:#ffc107"></i>
     <span class="fw-bold" style="color:#ffc107">Watch</span>
     <span class="badge ms-1" style="background:rgba(255,193,7,.15);border:1px solid rgba(255,193,7,.35);color:#ffc107">{{ watch_stocks|length }}</span>
-    <small class="text-muted">PEG 1.0–2.0 · all other VAX criteria pass</small>
+    <small class="text-muted">QR · CR · D/E pass · PEG &lt; 2.0 · at most 2 growth criteria miss</small>
   </div>
   <div class="card" style="border-color:rgba(255,193,7,.2)!important">
     <div class="card-body p-0">
@@ -267,14 +267,14 @@
               {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
             </td>
             <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
-            <td class="{{ 'text-vax' if s.roe and s.roe >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roe) }}</td>
-            <td class="{{ 'text-vax' if s.roi and s.roi >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roi) }}</td>
-            <td class="{{ 'text-vax' if s.roa and s.roa >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roa) }}</td>
-            <td class="{{ 'text-vax' if s.eps_growth_ttm and s.eps_growth_ttm >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.eps_growth_ttm) }}</td>
-            <td class="{{ 'text-vax' if s.eps_next_yr_pct and s.eps_next_yr_pct >= 0.10 else 'text-muted' }}">
+            <td class="{{ 'text-vax' if s.roe and s.roe >= 0.10 else ('text-muted' if not s.roe else '') }}" style="{{ 'color:#ffc107' if s.roe and s.roe < 0.10 else '' }}">{{ fmt_pct(s.roe) }}</td>
+            <td class="{{ 'text-vax' if s.roi and s.roi >= 0.10 else ('text-muted' if not s.roi else '') }}" style="{{ 'color:#ffc107' if s.roi and s.roi < 0.10 else '' }}">{{ fmt_pct(s.roi) }}</td>
+            <td class="{{ 'text-vax' if s.roa and s.roa >= 0.10 else ('text-muted' if not s.roa else '') }}" style="{{ 'color:#ffc107' if s.roa and s.roa < 0.10 else '' }}">{{ fmt_pct(s.roa) }}</td>
+            <td class="{{ 'text-vax' if s.eps_growth_ttm and s.eps_growth_ttm >= 0.10 else ('text-muted' if not s.eps_growth_ttm else '') }}" style="{{ 'color:#ffc107' if s.eps_growth_ttm and s.eps_growth_ttm < 0.10 else '' }}">{{ fmt_pct(s.eps_growth_ttm) }}</td>
+            <td class="{{ 'text-vax' if s.eps_next_yr_pct and s.eps_next_yr_pct >= 0.10 else 'text-muted' }}" style="{{ 'color:#ffc107' if s.eps_next_yr_pct and s.eps_next_yr_pct < 0.10 else '' }}">
               {{ fmt_pct(s.eps_next_yr_pct) if s.eps_next_yr_pct else '—' }}
             </td>
-            <td class="{{ 'text-vax' if s.eps_5yr_pct and s.eps_5yr_pct >= 0.10 else 'text-muted' }}">
+            <td class="{{ 'text-vax' if s.eps_5yr_pct and s.eps_5yr_pct >= 0.10 else 'text-muted' }}" style="{{ 'color:#ffc107' if s.eps_5yr_pct and s.eps_5yr_pct < 0.10 else '' }}">
               {{ fmt_pct(s.eps_5yr_pct) if s.eps_5yr_pct else '—' }}
             </td>
             <td style="color:#ffc107;font-weight:600">

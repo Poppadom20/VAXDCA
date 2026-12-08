@@ -181,11 +181,11 @@ async def screener(request: Request):
 
     rest.sort(key=_drop_distance)
 
-    # Watch tier: fail only on PEG (1.0–2.0), all other criteria pass
+    # Watch tier: pass QR/CR/D/E hard, PEG < 2.0, at most 2 growth criteria failing
     watch_candidates = db.get_watch_candidates()
     watch_stocks = []
     for s in watch_candidates:
-        if fetcher.passes_all_except_peg(s):
+        if fetcher.passes_for_watch(s):
             w = watchlist_map.get(s["symbol"])
             s["on_watchlist"] = w is not None
             s["signal_status"] = w.get("signal_status", "no_mrh") if w else None

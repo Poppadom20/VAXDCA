@@ -561,24 +561,61 @@ def apply_vax_filter(data: dict) -> Tuple[bool, List[str]]:
     check(data.get("peg_ratio"), "PEG", VAX_MAX_PEG, direction="max",
           is_ratio=True, skip_if_none=True)
     check(data.get("debt_equity"), "D/E", VAX_MAX_DEBT_EQUITY, direction="max", is_ratio=True)
-    check(data.get("quick_ratio"), "Quick Ratio", VAX_MIN_QUICK_RATIO, is_ratio=True, skip_if_none=True)
-    check(data.get("current_ratio"), "Current Ratio", VAX_MIN_CURRENT_RATIO, is_ratio=True, skip_if_none=True)
+    check(data.get("quick_ratio"), "Quick Ratio", VAX_MIN_QUICK_RATIO, is_ratio=True)
+    check(data.get("current_ratio"), "Current Ratio", VAX_MIN_CURRENT_RATIO, is_ratio=True)
     check_range(data.get("institutional_pct"), "Institutional %",
                 VAX_MIN_INSTITUTIONAL, VAX_MAX_INSTITUTIONAL)
 
     return len(fails) == 0, fails
 
 
-def passes_all_except_peg(data: dict) -> bool:
-    """Returns True if data passes all VAX criteria except PEG (which must be 1.0–2.0)."""
-    peg = data.get("peg_ratio")
-    if peg is None or peg < VAX_MAX_PEG or peg >= 2.0:
+def passes_for_watch(data: dict) -> bool:
+    """
+    Returns True if stock belongs in the Watch table:
+    - Hard requirements pass: market cap, D/E, QR, CR, Institutional %
+    - PEG < 2.0 (skipped if None)
+    - At most 2 of the 6 growth criteria fail (ROE/ROI/ROA/EPS This Y/EPS Next Y/EPS 5yr)
+    - Has at least 1 failure (not already in the main passing table)
+    """
+    mc = data.get("market_cap_usd")
+    if mc is None or mc < VAX_MIN_MARKET_CAP:
         return False
-    # Null out PEG so apply_vax_filter skips it (skip_if_none=True)
-    temp = dict(data)
-    temp["peg_ratio"] = None
-    passes, _ = apply_vax_filter(temp)
-    return passes
+
+    qr = data.get("quick_ratio")
+    cr = data.get("current_ratio")
+    de = data.get("debt_equity")
+    inst = data.get("institutional_pct")
+
+    if qr is not None and qr < VAX_MIN_QUICK_RATIO:
+        return False
+    if cr is not None and cr < VAX_MIN_CURRENT_RATIO:
+        return False
+    if de is not None and de > VAX_MAX_DEBT_EQUITY:
+        return False
+    if inst is not None and (inst < VAX_MIN_INSTITUTIONAL or inst > VAX_MAX_INSTITUTIONAL):
+        return False
+
+    peg = data.get("peg_ratio")
+    if peg is not None and peg >= 2.0:
+        return False
+
+    growth_checks = [
+        (data.get("roe"),           VAX_MIN_ROE),
+        (data.get("roi"),           VAX_MIN_ROI),
+        (data.get("roa"),           VAX_MIN_ROA),
+        (data.get("eps_growth_ttm"),  VAX_MIN_EPS_THIS_YEAR),
+        (data.get("eps_next_yr_pct"), VAX_MIN_EPS_NEXT_YEAR),
+        (data.get("eps_5yr_pct"),     VAX_MIN_EPS_5YR),
+    ]
+    failures = sum(1 for val, thr in growth_checks if val is not None and val < thr)
+
+    if failures > 2:
+        return False
+
+    # Must have at least 1 failure — otherwise the stock passes everything
+    # and would already appear in the main table
+    peg_failing = peg is not None and peg >= VAX_MAX_PEG
+    return failures > 0 or peg_failing
 
 
 # ---------------------------------------------------------------------------

@@ -209,11 +209,18 @@ def get_passing_stocks():
 
 
 def get_watch_candidates():
-    """Stocks that failed fundamentals but have PEG between 1.0 and 2.0 (Watch tier)."""
+    """Stocks that failed fundamentals but pass the hard criteria (QR/CR/D/E) and PEG < 2.0.
+    Python-side passes_for_watch() does the final at-most-2-growth-failures check."""
     with get_conn() as conn:
-        return [dict(r) for r in conn.execute(
-            "SELECT * FROM stocks WHERE fundamental_pass=0 AND peg_ratio >= 1.0 AND peg_ratio < 2.0 ORDER BY peg_ratio"
-        ).fetchall()]
+        return [dict(r) for r in conn.execute("""
+            SELECT * FROM stocks
+            WHERE fundamental_pass=0
+              AND (quick_ratio IS NULL OR quick_ratio >= 1.0)
+              AND (current_ratio IS NULL OR current_ratio >= 2.0)
+              AND (debt_equity IS NULL OR debt_equity < 0.35)
+              AND (peg_ratio IS NULL OR peg_ratio < 2.0)
+            ORDER BY symbol
+        """).fetchall()]
 
 
 def get_all_stocks():
