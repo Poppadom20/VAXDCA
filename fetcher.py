@@ -192,7 +192,7 @@ def fetch_fundamentals(symbol: str) -> dict:
     # ROI: Net Income / (Equity + LT Debt)
     roi = _calc_roi(t)
 
-    # EPS estimates from growth_estimates table (matches Finviz figures)
+    # EPS growth: This Year from income stmt (actual), Next/5yr from analyst estimates
     eps_ttm, eps_next_yr, eps_5yr = _fetch_eps_growth(t)
 
     # Forward PEG = forwardPE / (eps_5yr * 100)
@@ -359,40 +359,61 @@ def _calc_roi(ticker) -> Optional[float]:
 
 
 def _fetch_eps_growth(ticker) -> Tuple[Optional[float], Optional[float], Optional[float]]:
-    """Return (eps_this_yr, eps_next_yr, eps_5yr) from growth_estimates table.
+    """Return (eps_this_yr, eps_next_yr, eps_5yr).
 
-    growth_estimates rows:
-      '0y'  = current fiscal year consensus estimate growth  → EPS This Year
-      '+1y' = next fiscal year consensus estimate growth     → EPS Next Year
-      'LTG' = long-term growth (5yr)                        → EPS 5yr
+    EPS This Year: actual reported diluted EPS YoY growth from the income
+    statement (matches Finviz 'EPS This Y'). Falls back to analyst estimate
+    growth_estimates['0y'] if the income statement has fewer than 2 periods.
+
+    EPS Next Year / 5yr: analyst consensus from growth_estimates (same as Finviz).
     """
     eps_this, eps_next, eps_5yr = None, None, None
+
+    # ── EPS This Year from actual income statement (Diluted EPS) ────────────
+    try:
+        inc = ticker.income_stmt
+        if inc is not None and not inc.empty and len(inc.columns) >= 2:
+            eps_row = None
+            for label in ["Diluted EPS", "Basic EPS", "EPS"]:
+                if label in inc.index:
+                    eps_row = inc.loc[label]
+                    break
+            if eps_row is not None:
+                # columns are sorted newest→oldest
+                curr = _safe(eps_row.iloc[0])
+                prev = _safe(eps_row.iloc[1])
+                if curr is not None and prev is not None and prev != 0:
+                    eps_this = (curr - prev) / abs(prev)
+                    logger.debug(f"EPS YR from income stmt: {curr:.2f} vs {prev:.2f} = {eps_this:.2%}")
+    except Exception as e:
+        logger.debug(f"EPS YR income-stmt calc failed: {e}")
+
+    # ── EPS Next Year and 5yr from analyst growth estimates ─────────────────
     try:
         ge = ticker.growth_estimates
-        if ge is None or ge.empty:
-            return eps_this, eps_next, eps_5yr
+        if ge is not None and not ge.empty:
+            def _row_val(key: str) -> Optional[float]:
+                if key not in ge.index:
+                    return None
+                row = ge.loc[key]
+                if hasattr(row, "get"):
+                    val = row.get("stockTrend")
+                elif hasattr(row, "iloc"):
+                    val = row.iloc[0]
+                else:
+                    val = row
+                return _safe(val)
 
-        def _row_val(key: str) -> Optional[float]:
-            if key not in ge.index:
-                return None
-            row = ge.loc[key]
-            # prefer stockTrend (the ticker's own column) over index-trend
-            if hasattr(row, "get"):
-                val = row.get("stockTrend")
-            elif hasattr(row, "iloc"):
-                val = row.iloc[0]
-            else:
-                val = row
-            return _safe(val)
-
-        eps_this = _row_val("0y")
-        eps_next = _row_val("+1y")
-        for ltg_key in ["LTG", "+5y", "5y"]:
-            eps_5yr = _row_val(ltg_key)
-            if eps_5yr is not None:
-                break
+            if eps_this is None:
+                eps_this = _row_val("0y")
+            eps_next = _row_val("+1y")
+            for ltg_key in ["LTG", "+5y", "5y"]:
+                eps_5yr = _row_val(ltg_key)
+                if eps_5yr is not None:
+                    break
     except Exception as e:
-        logger.debug(f"EPS growth fetch failed: {e}")
+        logger.debug(f"EPS growth estimates fetch failed: {e}")
+
     return eps_this, eps_next, eps_5yr
 
 
