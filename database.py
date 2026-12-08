@@ -206,6 +206,14 @@ def get_passing_stocks():
         ).fetchall()]
 
 
+def get_watch_candidates():
+    """Stocks that failed fundamentals but have PEG between 1.0 and 2.0 (Watch tier)."""
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM stocks WHERE fundamental_pass=0 AND peg_ratio >= 1.0 AND peg_ratio < 2.0 ORDER BY peg_ratio"
+        ).fetchall()]
+
+
 def get_all_stocks():
     with get_conn() as conn:
         return [dict(r) for r in conn.execute(

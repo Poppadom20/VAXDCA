@@ -181,11 +181,25 @@ async def screener(request: Request):
 
     rest.sort(key=_drop_distance)
 
+    # Watch tier: fail only on PEG (1.0–2.0), all other criteria pass
+    watch_candidates = db.get_watch_candidates()
+    watch_stocks = []
+    for s in watch_candidates:
+        if fetcher.passes_all_except_peg(s):
+            w = watchlist_map.get(s["symbol"])
+            s["on_watchlist"] = w is not None
+            s["signal_status"] = w.get("signal_status", "no_mrh") if w else None
+            s["mrh_price"] = w.get("mrh_price") if w else None
+            s["current_drop_pct"] = w.get("current_drop_pct") if w else None
+            s["calculator_pct"] = w.get("calculator_pct") if w else None
+            watch_stocks.append(s)
+
     occupied_sectors = _get_occupied_sectors()
 
     return templates.TemplateResponse(request, "screener.html", {
         "stocks": rest,
         "hot_stocks": hot,
+        "watch_stocks": watch_stocks,
         "occupied_sectors": occupied_sectors,
     })
 

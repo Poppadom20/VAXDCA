@@ -221,6 +221,77 @@
   </div>
 </div>
 
+{# ── Watch tier (PEG 1.0–2.0, all other criteria pass) ───────────────────── #}
+{% if watch_stocks %}
+<div class="mt-4">
+  <div class="d-flex align-items-center gap-2 mb-2">
+    <i class="bi bi-eye-fill" style="color:#ffc107"></i>
+    <span class="fw-bold" style="color:#ffc107">Watch</span>
+    <span class="badge ms-1" style="background:rgba(255,193,7,.15);border:1px solid rgba(255,193,7,.35);color:#ffc107">{{ watch_stocks|length }}</span>
+    <small class="text-muted">PEG 1.0–2.0 · all other VAX criteria pass</small>
+  </div>
+  <div class="card" style="border-color:rgba(255,193,7,.2)!important">
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table table-dark table-hover table-sm mb-0 vax-sortable" id="watch-table">
+          <thead>
+            <tr>
+              <th data-col="0">Symbol</th><th data-col="1">Name</th><th data-col="2">Sector</th>
+              <th data-col="3">Price</th>
+              <th data-col="4">ROE</th><th data-col="5">ROI</th><th data-col="6">ROA</th>
+              <th data-col="7">EPS YR</th><th data-col="8">EPS NY</th><th data-col="9">EPS 5Y</th>
+              <th data-col="10" style="color:#ffc107">PEG ⚠</th><th data-col="11">D/E</th><th data-col="12">Inst%</th>
+              <th data-col="13">Mkt Cap</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for s in watch_stocks %}
+          <tr data-sym="{{ s.symbol }}">
+            <td class="fw-bold symbol-hover-trigger"
+                onmouseenter="scheduleChart('{{ s.symbol }}','{{ (s.name or '')|replace("'","") }}',event)"
+                onmouseleave="cancelOrKeepChart(event)">
+              <a href="/position/{{ s.symbol }}" class="text-white text-decoration-none">{{ s.symbol }}</a>
+              <i class="bi bi-graph-up symbol-chart-hint"></i>
+            </td>
+            <td class="text-muted small">{{ (s.name or '')[:25] }}</td>
+            {% set sec_occ = s.sector and s.sector in occupied_sectors %}
+            <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
+                {% if sec_occ %}title="Sector occupied by {{ occupied_sectors[s.sector]|join(', ') }}"{% endif %}>
+              {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
+            </td>
+            <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
+            <td class="{{ 'text-vax' if s.roe and s.roe >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roe) }}</td>
+            <td class="{{ 'text-vax' if s.roi and s.roi >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roi) }}</td>
+            <td class="{{ 'text-vax' if s.roa and s.roa >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.roa) }}</td>
+            <td class="{{ 'text-vax' if s.eps_growth_ttm and s.eps_growth_ttm >= 0.10 else 'text-danger' }}">{{ fmt_pct(s.eps_growth_ttm) }}</td>
+            <td class="{{ 'text-vax' if s.eps_next_yr_pct and s.eps_next_yr_pct >= 0.10 else 'text-muted' }}">
+              {{ fmt_pct(s.eps_next_yr_pct) if s.eps_next_yr_pct else '—' }}
+            </td>
+            <td class="{{ 'text-vax' if s.eps_5yr_pct and s.eps_5yr_pct >= 0.10 else 'text-muted' }}">
+              {{ fmt_pct(s.eps_5yr_pct) if s.eps_5yr_pct else '—' }}
+            </td>
+            <td style="color:#ffc107;font-weight:600">
+              {{ "%.2f"|format(s.peg_ratio) if s.peg_ratio else 'N/A' }}
+            </td>
+            <td class="{{ 'text-vax' if s.debt_equity is not none and s.debt_equity < 0.4 else 'text-danger' }}">{{ fmt_pct(s.debt_equity) }}</td>
+            <td class="{{ 'text-vax' if s.institutional_pct and 0.3 <= s.institutional_pct <= 0.9 else 'text-danger' }}">{{ fmt_pct(s.institutional_pct) }}</td>
+            <td class="text-muted small">
+              {% if s.market_cap_usd %}
+                {% if s.market_cap_usd >= 1e12 %}{{ "%.1f"|format(s.market_cap_usd/1e12) }}T
+                {% elif s.market_cap_usd >= 1e9 %}{{ "%.1f"|format(s.market_cap_usd/1e9) }}B
+                {% else %}{{ "%.0f"|format(s.market_cap_usd/1e6) }}M{% endif %}
+              {% else %}N/A{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 {# ── Chart hover popup ────────────────────────────────────────────────────── #}
 <div id="chart-popup" class="chart-popup" onmouseenter="keepChart()" onmouseleave="hideChart()">
   <div class="chart-popup-header">

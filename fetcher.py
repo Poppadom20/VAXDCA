@@ -560,6 +560,18 @@ def apply_vax_filter(data: dict) -> Tuple[bool, List[str]]:
     return len(fails) == 0, fails
 
 
+def passes_all_except_peg(data: dict) -> bool:
+    """Returns True if data passes all VAX criteria except PEG (which must be 1.0–2.0)."""
+    peg = data.get("peg_ratio")
+    if peg is None or peg < VAX_MAX_PEG or peg >= 2.0:
+        return False
+    # Null out PEG so apply_vax_filter skips it (skip_if_none=True)
+    temp = dict(data)
+    temp["peg_ratio"] = None
+    passes, _ = apply_vax_filter(temp)
+    return passes
+
+
 # ---------------------------------------------------------------------------
 # News
 # ---------------------------------------------------------------------------
