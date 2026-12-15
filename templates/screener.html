@@ -71,9 +71,9 @@
             <i class="bi bi-graph-up symbol-chart-hint"></i>
           </td>
           <td class="text-muted small">{{ (s.name or '')[:22] }}</td>
-          {% set sec_occ = s.sector and s.sector in occupied_sectors %}
+          {% set sec_occ = s.industry and s.industry in occupied_sectors %}
           <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
-              {% if sec_occ %}title="Sector occupied by {{ occupied_sectors[s.sector]|join(', ') }}"{% endif %}>
+              {% if sec_occ %}title="Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}"{% endif %}>
             {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
           </td>
           <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
@@ -156,9 +156,9 @@
             <i class="bi bi-graph-up symbol-chart-hint"></i>
           </td>
           <td class="text-muted small">{{ (s.name or '')[:25] }}</td>
-          {% set sec_occ = s.sector and s.sector in occupied_sectors %}
+          {% set sec_occ = s.industry and s.industry in occupied_sectors %}
           <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
-              {% if sec_occ %}title="Sector occupied by {{ occupied_sectors[s.sector]|join(', ') }}"{% endif %}>
+              {% if sec_occ %}title="Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}"{% endif %}>
             {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
           </td>
           <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
@@ -261,9 +261,9 @@
               <i class="bi bi-graph-up symbol-chart-hint"></i>
             </td>
             <td class="text-muted small">{{ (s.name or '')[:25] }}</td>
-            {% set sec_occ = s.sector and s.sector in occupied_sectors %}
+            {% set sec_occ = s.industry and s.industry in occupied_sectors %}
             <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
-                {% if sec_occ %}title="Sector occupied by {{ occupied_sectors[s.sector]|join(', ') }}"{% endif %}>
+                {% if sec_occ %}title="Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}"{% endif %}>
               {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
             </td>
             <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>

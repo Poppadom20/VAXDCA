@@ -48,14 +48,14 @@ def _per_stock_gbp(account: dict) -> float:
     return account["total_fund_gbp"] / account["num_positions"]
 
 
-def _get_occupied_sectors() -> dict[str, list[str]]:
-    """Return {sector: [symbols]} for all sectors that have at least one active position."""
+def _get_occupied_industries() -> dict[str, list[str]]:
+    """Return {industry: [symbols]} for all industries that have at least one active position."""
     invested = db.get_invested_symbols()
     occupied: dict[str, list[str]] = {}
     for sym in invested:
         stock = db.get_stock(sym)
-        sector = (stock.get("sector") if stock else None) or "Unknown"
-        occupied.setdefault(sector, []).append(sym)
+        industry = (stock.get("industry") if stock else None) or "Unknown"
+        occupied.setdefault(industry, []).append(sym)
     return occupied
 
 
@@ -194,7 +194,7 @@ async def screener(request: Request):
             s["calculator_pct"] = w.get("calculator_pct") if w else None
             watch_stocks.append(s)
 
-    occupied_sectors = _get_occupied_sectors()
+    occupied_sectors = _get_occupied_industries()
 
     return templates.TemplateResponse(request, "screener.html", {
         "stocks": rest,
@@ -235,7 +235,7 @@ async def watchlist_view(request: Request):
         item["industry"] = stock.get("industry") if stock else None
 
     sector_counts = Counter(item.get("sector") or "Unknown" for item in items)
-    occupied_sectors = _get_occupied_sectors()
+    occupied_sectors = _get_occupied_industries()
 
     return templates.TemplateResponse(request, "watchlist.html", {
         "items": items,
@@ -369,9 +369,9 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
     except Exception as e:
         logger.debug(f"{symbol}: cycle timing / price stats failed: {e}")
 
-    occupied_sectors = _get_occupied_sectors()
-    this_sector = (stock or {}).get("sector")
-    # Sector is "occupied" if another stock (not this one) has a position there
+    occupied_sectors = _get_occupied_industries()
+    this_sector = (stock or {}).get("industry")
+    # Industry is "occupied" if another stock (not this one) has a position there
     sector_conflict = (
         this_sector
         and this_sector in occupied_sectors
@@ -394,7 +394,7 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
         "price_stats": price_stats,
         "recent_news": recent_news,
         "sector_conflict": sector_conflict,
-        "sector_conflict_symbols": [s for s in occupied_sectors.get(this_sector, []) if s != symbol],
+        "sector_conflict_symbols": [s for s in occupied_sectors.get(this_sector or "", []) if s != symbol],
     })
 
 

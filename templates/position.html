@@ -214,10 +214,10 @@ details > summary::-webkit-details-marker { display:none; }
 <div class="alert mb-3 d-flex align-items-center gap-2" style="background:rgba(255,68,100,.1);border:1px solid rgba(255,68,100,.4);border-radius:10px;color:#ff6680;padding:0.75rem 1rem">
   <i class="bi bi-exclamation-triangle-fill" style="font-size:1.1rem;flex-shrink:0"></i>
   <div style="font-size:0.82rem">
-    <strong>Sector already occupied:</strong>
+    <strong>Industry already occupied:</strong>
     You have an active position in <strong>{{ sector_conflict_symbols | join(', ') }}</strong>,
-    which is also in <strong>{{ (stock or {}).get('sector', '') }}</strong>.
-    VAX strategy: stay in one position per sector until you exit.
+    which is in the same industry (<strong>{{ (stock or {}).get('industry', '') }}</strong>).
+    VAX strategy: one position per industry — 4 stocks means 25% concentration each.
   </div>
 </div>
 {% endif %}
