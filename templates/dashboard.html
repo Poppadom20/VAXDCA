@@ -76,7 +76,7 @@
   <div class="col-lg-8">
     <div class="row row-cols-2 row-cols-md-3 g-3 h-100">
       <div class="col"><div class="tile"><span class="g-label">Deposited</span><span class="v" id="pf-deposited">—</span><span class="sub">money put in</span></div></div>
-      <div class="col"><div class="tile"><span class="g-label">Cash</span><span class="v" id="pf-cash">—</span><span class="sub">available to trade</span></div></div>
+      <div class="col"><div class="tile"><span class="g-label">Cash</span><span class="v" id="pf-cash">—</span><span class="sub" id="pf-cash-sub">available to trade</span></div></div>
       <div class="col"><div class="tile"><span class="g-label">Invested</span><span class="v" id="pf-open">—</span><span class="sub" id="pf-open-sub"></span></div></div>
       <div class="col"><div class="tile"><span class="g-label">Realised</span><span class="v" id="pf-realised">—</span><span class="sub">{{ num_closed }} closed trade{{ '' if num_closed == 1 else 's' }}</span></div></div>
       <div class="col"><div class="tile"><span class="g-label">Unrealised</span><span class="v" id="pf-unrealised">—</span><span class="sub">{{ all_positions|length }} open position{{ '' if all_positions|length == 1 else 's' }}</span></div></div>
@@ -345,7 +345,10 @@
     const set = (id, text, col) => { const e = document.getElementById(id); if (e) { e.textContent = text; if (col) e.style.color = col; } };
     set('pf-value', fmt(total));
     set('pf-deposited', fmt(deposited));
-    set('pf-cash', fmt(cash));
+    const pendingOrders = {{ pending_orders|tojson }};
+    const reserved = pendingOrders.reduce((a, o) => a + (FX ? o.shares * o.limit / FX : 0), 0);
+    set('pf-cash', fmt(cash - reserved));
+    set('pf-cash-sub', reserved > 0 ? `available · ${fmt(reserved)} reserved · ${fmt(cash)} total` : 'available to trade');
     set('pf-open', fmt(totalValueGbp));
     set('pf-open-sub', `cost ${fmt(totalCostGbp)}`);
     set('pf-realised', sgn(realised), colour(realised));

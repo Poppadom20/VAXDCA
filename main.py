@@ -143,6 +143,7 @@ async def dashboard(request: Request):
         "num_wins": sum(1 for t in closed if t["profit_gbp"] > 0),
         "capital_gbp": capital_gbp,
         "interest_gbp": interest_gbp,
+        "pending_orders": [{"shares": o["shares"], "limit": o["limit_price_usd"]} for o in db.get_pending_orders()],
         "all_positions": all_positions,
         "signals": signals,
         "accounts": accounts,
@@ -725,6 +726,8 @@ def _import_ctx(**extra):
         "accounts": db.get_accounts(),
         "closed_trades": db.get_closed_trades(),
         "history": db.get_trade_history(),
+        "pending": db.get_pending_orders(),
+        "fx_rate": fetcher.get_gbp_usd(),
         "api_key_set": bool(os.getenv("ANTHROPIC_API_KEY", "").strip()),
         "rows": None, "results": None, "error": None,
         **extra,
@@ -740,6 +743,12 @@ async def import_page(request: Request):
 async def import_manual(request: Request):
     return templates.TemplateResponse(request, "import.html",
                                       _import_ctx(rows=[trade_import.blank_row()], manual=True))
+
+
+@app.post("/import/pending/{order_id}/delete")
+async def import_pending_delete(order_id: int):
+    db.delete_pending_order(order_id)
+    return RedirectResponse("/import", status_code=303)
 
 
 @app.post("/import/reset", response_class=HTMLResponse)
@@ -1147,6 +1156,8 @@ async def api_portfolio():
         "signals": len(signals),
         "fx": fetcher.get_gbp_usd(),
         "holdings": holdings,
+        "pending": [{"symbol": o["symbol"], "shares": o["shares"], "limit": o["limit_price_usd"]}
+                    for o in db.get_pending_orders()],
     })
 
 

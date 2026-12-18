@@ -141,6 +141,15 @@ def init_db():
             notes TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS pending_orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id INTEGER NOT NULL DEFAULT 1,
+            symbol TEXT NOT NULL,
+            shares REAL NOT NULL,
+            limit_price_usd REAL NOT NULL,
+            created_at TEXT
+        );
+
         CREATE TABLE IF NOT EXISTS closed_entries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             closed_trade_id INTEGER,
@@ -340,6 +349,46 @@ def add_position(symbol, entry_level, entry_price_usd, shares_bought,
         """, (symbol, account_id, entry_level, entry_price_usd, shares_bought,
               amount_gbp, amount_usd, fx_rate, entry_date, notes, mrh_used))
         conn.execute("UPDATE watchlist SET invested=1 WHERE symbol=?", (symbol,))
+        # A filled limit order is no longer pending: drop the matching one (same stock, ~same size)
+        row = conn.execute(
+            "SELECT id FROM pending_orders WHERE symbol=? AND account_id=? "
+            "AND ABS(shares-?) <= MAX(0.01, ?*0.01) ORDER BY ABS(limit_price_usd-?) LIMIT 1",
+            (symbol, account_id, shares_bought, shares_bought, entry_price_usd or 0)).fetchone()
+        if row:
+            conn.execute("DELETE FROM pending_orders WHERE id=?", (row["id"],))
+        conn.commit()
+
+
+def add_pending_order(account_id: int, symbol: str, shares: float, limit_price_usd: float) -> bool:
+    """Record a pending limit buy. Returns False if an identical one is already recorded."""
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM pending_orders WHERE symbol=? AND account_id=? "
+                        "AND ABS(shares-?)<0.01 AND ABS(limit_price_usd-?)<0.005",
+                        (symbol.upper(), account_id, shares, limit_price_usd)).fetchone():
+            return False
+        conn.execute("INSERT INTO pending_orders (account_id, symbol, shares, limit_price_usd, created_at) "
+                     "VALUES (?,?,?,?,?)", (account_id, symbol.upper(), shares, limit_price_usd,
+                                            datetime.utcnow().strftime("%Y-%m-%d")))
+        conn.commit()
+        return True
+
+
+def pending_exists(account_id: int, symbol: str, shares: float, limit_price_usd: float) -> bool:
+    with get_conn() as conn:
+        return conn.execute("SELECT 1 FROM pending_orders WHERE symbol=? AND account_id=? "
+                            "AND ABS(shares-?)<0.01 AND ABS(limit_price_usd-?)<0.005",
+                            (symbol.upper(), account_id, shares, limit_price_usd)).fetchone() is not None
+
+
+def get_pending_orders(account_id: int = None):
+    with get_conn() as conn:
+        q = "SELECT * FROM pending_orders" + (" WHERE account_id=?" if account_id else "") + " ORDER BY symbol, limit_price_usd DESC"
+        return [dict(r) for r in conn.execute(q, (account_id,) if account_id else ()).fetchall()]
+
+
+def delete_pending_order(order_id: int):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM pending_orders WHERE id=?", (order_id,))
         conn.commit()
 
 

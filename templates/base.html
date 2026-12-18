@@ -91,7 +91,8 @@
     <div class="pf-i pf-main"><span class="pf-k">Portfolio</span><span class="pf-v" id="ps-value">—</span><span id="ps-return" style="font-size:.7rem"></span></div>
     <span class="pf-sep"></span>
     <div class="pf-i"><span class="pf-k">Deposited</span><span class="pf-v" id="ps-deposited">—</span></div>
-    <div class="pf-i"><span class="pf-k">Cash</span><span class="pf-v" id="ps-cash">—</span></div>
+    <div class="pf-i"><span class="pf-k">Cash avail.</span><span class="pf-v" id="ps-cash">—</span></div>
+    <div class="pf-i" id="ps-reserved-wrap" style="display:none"><span class="pf-k">Reserved</span><span class="pf-v" id="ps-reserved" style="color:#ffc107">—</span></div>
     <div class="pf-i"><span class="pf-k">Invested</span><span class="pf-v" id="ps-invested">—</span></div>
     <span class="pf-sep"></span>
     <div class="pf-i"><span class="pf-k">Realised</span><span class="pf-v" id="ps-realised">—</span></div>
@@ -121,7 +122,10 @@
     const total = cash + value, ret = total - p.deposited;
     set('ps-value', fmt(total));
     set('ps-return', `${sgn(ret)} (${p.deposited > 0 ? (ret / p.deposited * 100).toFixed(2) : '0.00'}%)`, col(ret));
-    set('ps-deposited', fmt(p.deposited)); set('ps-cash', fmt(cash)); set('ps-invested', fmt(value));
+    const reserved = (p.pending || []).reduce((a, o) => a + (p.fx ? o.shares * o.limit / p.fx : 0), 0);
+    $('ps-reserved-wrap').style.display = reserved > 0 ? '' : 'none';
+    set('ps-reserved', fmt(reserved));
+    set('ps-deposited', fmt(p.deposited)); set('ps-cash', fmt(cash - reserved)); set('ps-invested', fmt(value));
     set('ps-realised', sgn(p.realised), col(p.realised));
     set('ps-unrealised', sgn(value - cost), col(value - cost));
     set('ps-interest', '+£' + p.interest.toLocaleString('en-GB', {minimumFractionDigits: 2, maximumFractionDigits: 2}), '#00ff88');

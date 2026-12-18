@@ -48,6 +48,7 @@
               <option value="sell" {{ 'selected' if r.side == 'sell' }}>Sell</option>
               <option value="deposit" {{ 'selected' if r.side == 'deposit' }}>Deposit</option>
               <option value="interest" {{ 'selected' if r.side == 'interest' }}>Interest</option>
+              <option value="pending" {{ 'selected' if r.side == 'pending' }}>Pending limit order</option>
             </select>
           </td>
           <td><input name="symbol" value="{{ r.symbol }}" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:80px"></td>
@@ -111,6 +112,30 @@
   <small class="text-muted ms-2">No screenshot needed. Works the same: buys add an entry, sells close the position and update the account fund.</small>
 </div>
 {% endif %}
+
+<div class="g-card mb-4">
+  <div class="sec-title">Pending limit orders</div>
+  {% if pending %}
+  {% set ns = namespace(tot=0) %}
+  <table class="table table-sm align-middle mb-2" style="--bs-table-bg:transparent;--bs-table-color:#e8eaf0">
+    <thead><tr class="text-muted small"><th>Symbol</th><th>Shares</th><th>Limit $</th><th>Reserved £</th><th></th></tr></thead>
+    <tbody>
+    {% for o in pending %}
+      {% set gbp = o.shares * o.limit_price_usd / fx_rate %}{% set ns.tot = ns.tot + gbp %}
+      <tr>
+        <td class="fw-bold">{{ o.symbol }}</td><td>{{ "%.4f"|format(o.shares) }}</td>
+        <td>${{ "%.2f"|format(o.limit_price_usd) }}</td><td>£{{ "{:,.2f}".format(gbp) }}</td>
+        <td class="text-end"><form method="post" action="/import/pending/{{ o.id }}/delete" class="m-0">
+          <button class="btn btn-sm btn-outline-secondary py-0" title="Cancelled or filled elsewhere">✕</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="small text-muted">£{{ "{:,.2f}".format(ns.tot) }} reserved. This is taken out of available cash. A pending order clears itself when the matching buy is recorded; remove it with ✕ if you cancel it.</div>
+  {% else %}
+  <div class="small text-muted">None recorded. Upload a screenshot of Trading 212's "Pending orders" box, or add one with "Enter a trade manually" (side: Pending limit order). Cash they reserve is taken out of available cash.</div>
+  {% endif %}
+</div>
 
 <div class="g-card mb-4">
   <div class="sec-title">Trade history</div>
