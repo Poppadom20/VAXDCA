@@ -5,8 +5,10 @@
 
 <style>
 .pos-card {
-  background: rgba(255,255,255,.025);
-  border: 1px solid rgba(255,255,255,.08);
+  background: linear-gradient(145deg, rgba(0,212,255,.09), rgba(0,212,255,.02) 60%);
+  border: 1px solid rgba(0,212,255,.25);
+  box-shadow: 0 0 20px rgba(0,212,255,.07), inset 0 1px 0 rgba(255,255,255,.06);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   border-radius: 14px;
   padding: 1.1rem 1.25rem;
   transition: border-color .2s;
@@ -44,18 +46,42 @@
 
 <style>
 .tile {
-  background: rgba(255,255,255,.025);
-  border: 1px solid rgba(255,255,255,.08);
+  --c: 148,163,184;                       /* r,g,b of the tile's neon colour */
+  position: relative; overflow: hidden;
+  background: linear-gradient(145deg, rgba(var(--c),.16), rgba(var(--c),.04) 60%, rgba(255,255,255,.02));
+  border: 1px solid rgba(var(--c),.38);
+  box-shadow: 0 0 22px rgba(var(--c),.12), inset 0 1px 0 rgba(255,255,255,.08);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   border-radius: 14px;
   padding: .9rem 1.1rem;
   height: 100%;
   display: flex; flex-direction: column; justify-content: center;
+  transition: box-shadow .2s, border-color .2s;
 }
+.tile::before {                            /* soft glass highlight */
+  content: ""; position: absolute; inset: 0 0 55% 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.07), transparent);
+}
+.tile:hover { border-color: rgba(var(--c),.65); box-shadow: 0 0 30px rgba(var(--c),.25), inset 0 1px 0 rgba(255,255,255,.1); }
+.tile .g-label { color: rgba(var(--c),.95); }
+.tile .sub { color: rgba(255,255,255,.5); }
+.t-deposit  { --c: 56,189,248; }   /* sky */
+.t-cash     { --c: 45,212,191; }   /* teal */
+.t-invested { --c: 129,140,248; }  /* indigo */
+.t-realised { --c: 74,222,128; }   /* green */
+.t-unreal   { --c: 163,230,53; }   /* lime */
+.t-interest { --c: 244,114,182; }  /* pink */
+.t-pos      { --c: 0,212,255; }    /* cyan */
+.t-sig      { --c: 255,193,7; }    /* amber */
+.t-trades   { --c: 251,146,60; }   /* orange */
+.t-fx       { --c: 167,139,250; }  /* violet */
 .tile .v { font-size: 1.45rem; font-weight: 700; line-height: 1.2; }
 .tile .sub { font-size: .68rem; color: rgba(255,255,255,.38); margin-top: 2px; min-height: 1em; }
 .hero {
   background: linear-gradient(145deg, rgba(167,139,250,.14), rgba(167,139,250,.03));
-  border: 1px solid rgba(167,139,250,.3);
+  border: 1px solid rgba(167,139,250,.45);
+  box-shadow: 0 0 34px rgba(167,139,250,.2), inset 0 1px 0 rgba(255,255,255,.1);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   border-radius: 14px; padding: 1.2rem 1.4rem; height: 100%;
   display: flex; flex-direction: column; justify-content: center;
 }
@@ -75,34 +101,34 @@
   </div>
   <div class="col-lg-8">
     <div class="row row-cols-2 row-cols-md-3 g-3 h-100">
-      <div class="col"><div class="tile"><span class="g-label">Deposited</span><span class="v" id="pf-deposited">—</span><span class="sub">money put in</span></div></div>
-      <div class="col"><div class="tile"><span class="g-label">Cash</span><span class="v" id="pf-cash">—</span><span class="sub" id="pf-cash-sub">available to trade</span></div></div>
-      <div class="col"><div class="tile"><span class="g-label">Invested</span><span class="v" id="pf-open">—</span><span class="sub" id="pf-open-sub"></span></div></div>
-      <div class="col"><div class="tile"><span class="g-label">Realised</span><span class="v" id="pf-realised">—</span><span class="sub">{{ num_closed }} closed trade{{ '' if num_closed == 1 else 's' }}</span></div></div>
-      <div class="col"><div class="tile"><span class="g-label">Unrealised</span><span class="v" id="pf-unrealised">—</span><span class="sub">{{ all_positions|length }} open position{{ '' if all_positions|length == 1 else 's' }}</span></div></div>
-      <div class="col"><div class="tile"><span class="g-label">Interest</span><span class="v" id="pf-interest">—</span><span class="sub">on cash</span></div></div>
+      <div class="col"><div class="tile t-deposit"><span class="g-label">Deposited</span><span class="v" id="pf-deposited">—</span><span class="sub">money put in</span></div></div>
+      <div class="col"><div class="tile t-cash"><span class="g-label">Cash</span><span class="v" id="pf-cash">—</span><span class="sub" id="pf-cash-sub">available to trade</span></div></div>
+      <div class="col"><div class="tile t-invested"><span class="g-label">Invested</span><span class="v" id="pf-open">—</span><span class="sub" id="pf-open-sub"></span></div></div>
+      <div class="col"><div class="tile t-realised"><span class="g-label">Realised</span><span class="v" id="pf-realised">—</span><span class="sub">{{ num_closed }} closed trade{{ '' if num_closed == 1 else 's' }}</span></div></div>
+      <div class="col"><div class="tile t-unreal"><span class="g-label">Unrealised</span><span class="v" id="pf-unrealised">—</span><span class="sub">{{ all_positions|length }} open position{{ '' if all_positions|length == 1 else 's' }}</span></div></div>
+      <div class="col"><div class="tile t-interest"><span class="g-label">Interest</span><span class="v" id="pf-interest">—</span><span class="sub">on cash</span></div></div>
     </div>
   </div>
 </div>
 
 {# ── Secondary stats: four equal tiles ────────────────────────────────── #}
 <div class="row row-cols-2 row-cols-lg-4 g-3 mb-4">
-  <div class="col"><div class="tile">
+  <div class="col"><div class="tile t-pos">
     <span class="g-label">Positions held</span>
     <span class="v" style="color:#00d4ff">{{ all_positions|length }}</span>
     <span class="sub">of {{ accounts[0].num_positions if accounts else 4 }} slots</span>
   </div></div>
-  <div class="col"><div class="tile">
+  <div class="col"><div class="tile t-sig">
     <span class="g-label">Signals active</span>
     <span class="v" style="color:#ffc107">{{ num_signals }}</span>
     <span class="sub">ready &amp; approaching</span>
   </div></div>
-  <div class="col"><div class="tile">
+  <div class="col"><div class="tile t-trades">
     <span class="g-label">Trades</span>
     <span class="v" style="color:#00d4ff">{{ all_positions|length + num_closed }}</span>
     <span class="sub">{{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}</span>
   </div></div>
-  <div class="col"><div class="tile">
+  <div class="col"><div class="tile t-fx">
     <span class="g-label">GBP / USD</span>
     <span class="v" style="color:rgba(255,255,255,.7)">{{ "%.4f"|format(fx_rate) }}</span>
     <span class="sub">used for live values</span>
@@ -216,7 +242,7 @@
     </div>
 
     {% if signals %}
-    <div style="background:rgba(255,255,255,.018);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:.75rem 1rem">
+    <div style="background:linear-gradient(145deg,rgba(255,193,7,.09),rgba(255,193,7,.015) 60%);border:1px solid rgba(255,193,7,.25);box-shadow:0 0 20px rgba(255,193,7,.07), inset 0 1px 0 rgba(255,255,255,.06);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-radius:14px;padding:.75rem 1rem">
       {% for w in signals %}
       {% set status = w.signal_status %}
       <div class="sig-row">
