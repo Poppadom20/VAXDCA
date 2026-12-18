@@ -125,6 +125,14 @@ def init_db():
             value TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS deposits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id INTEGER NOT NULL DEFAULT 1,
+            amount_gbp REAL NOT NULL,
+            deposit_date TEXT NOT NULL,
+            notes TEXT
+        );
+
         CREATE TABLE IF NOT EXISTS closed_trades (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             symbol TEXT NOT NULL,
@@ -402,17 +410,52 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
         """, (symbol, account_id, shares_sold, sell_price_usd, proceeds_gbp, cost_gbp,
               profit, profit_pct, fx_rate, sell_date, first_entry, notes))
-        # Realised profit/loss changes the fund the per-position sizing is based on
         acct = conn.execute("SELECT name, total_fund_gbp FROM accounts WHERE id=?", (account_id,)).fetchone()
         fund_before = fund_after = None
         if acct:
             fund_before = acct["total_fund_gbp"]
-            fund_after = fund_before + profit
-            conn.execute("UPDATE accounts SET total_fund_gbp=? WHERE id=?", (fund_after, account_id))
+            fund_after = _recompute_fund(conn, account_id, fallback_delta=profit)
         conn.commit()
         out = dict(conn.execute("SELECT * FROM closed_trades WHERE id=?", (cur.lastrowid,)).fetchone())
         out.update(account_name=acct["name"] if acct else None, fund_before=fund_before, fund_after=fund_after)
         return out
+
+
+def _recompute_fund(conn, account_id: int, fallback_delta: float = 0.0) -> float:
+    """Account fund = recorded deposits + realised profit, once any deposit is recorded.
+
+    Accounts with no deposits yet (fund typed in by hand) just get the delta applied.
+    Returns the new fund.
+    """
+    cur = conn.execute("SELECT total_fund_gbp FROM accounts WHERE id=?", (account_id,)).fetchone()[0]
+    dep = conn.execute("SELECT COUNT(*), COALESCE(SUM(amount_gbp),0) FROM deposits WHERE account_id=?",
+                       (account_id,)).fetchone()
+    if dep[0]:
+        profit = conn.execute("SELECT COALESCE(SUM(profit_gbp),0) FROM closed_trades WHERE account_id=?",
+                              (account_id,)).fetchone()[0]
+        new = dep[1] + profit
+    else:
+        new = cur + fallback_delta
+    conn.execute("UPDATE accounts SET total_fund_gbp=? WHERE id=?", (new, account_id))
+    return new
+
+
+def add_deposit(account_id: int, amount_gbp: float, deposit_date: str, notes: str = ""):
+    with get_conn() as conn:
+        acct = conn.execute("SELECT name, total_fund_gbp FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if not acct:
+            raise ValueError(f"No account {account_id}")
+        conn.execute("INSERT INTO deposits (account_id, amount_gbp, deposit_date, notes) VALUES (?,?,?,?)",
+                     (account_id, amount_gbp, deposit_date, notes))
+        after = _recompute_fund(conn, account_id)
+        conn.commit()
+        return {"account_name": acct["name"], "fund_before": acct["total_fund_gbp"], "fund_after": after}
+
+
+def deposit_exists(account_id: int, deposit_date: str, amount_gbp: float) -> bool:
+    with get_conn() as conn:
+        return conn.execute("SELECT 1 FROM deposits WHERE account_id=? AND deposit_date=? AND ABS(amount_gbp-?)<0.005",
+                            (account_id, deposit_date, amount_gbp)).fetchone() is not None
 
 
 def get_closed_trades(limit=200):
