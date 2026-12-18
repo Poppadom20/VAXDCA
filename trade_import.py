@@ -83,14 +83,35 @@ def extract_trades(images: list[tuple[str, bytes]]) -> list[dict]:
         raise ImportError_(f"Couldn't reach the Anthropic API: {e}")
     if r.status_code != 200:
         raise ImportError_(f"Anthropic API error {r.status_code}: {r.text[:200]}")
-    text = "".join(b.get("text", "") for b in r.json().get("content", []))
-    m = re.search(r"\[.*\]", text, re.S)
-    if not m:
-        raise ImportError_("Couldn't find any trades in that screenshot.")
-    try:
-        return json.loads(m.group(0))
-    except json.JSONDecodeError:
-        raise ImportError_("The screenshot was read but the result wasn't valid. Try a clearer crop.")
+    body = r.json()
+    text = "".join(b.get("text", "") for b in body.get("content", []))
+    logger.info("Trade import model reply (stop=%s): %s", body.get("stop_reason"), text[:1500])
+    data = _parse_json(text)
+    if data is None:
+        snippet = " ".join(text.split())[:240] or "(empty reply)"
+        raise ImportError_(f"Couldn't read trades from the model's reply. It said: {snippet}")
+    return data
+
+
+def _parse_json(text: str):
+    """Pull a list of trade dicts out of the model's reply, tolerating fences, prose and wrappers."""
+    cleaned = re.sub(r"```(?:json)?", "", text)
+    for opener, closer in (("[", "]"), ("{", "}")):
+        start, end = cleaned.find(opener), cleaned.rfind(closer)
+        if start == -1 or end <= start:
+            continue
+        try:
+            val = json.loads(cleaned[start:end + 1])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(val, dict):
+            for v in val.values():
+                if isinstance(v, list):
+                    return v
+            return [val] if "side" in val else None
+        if isinstance(val, list):
+            return val
+    return None
 
 
 def _snap_level(price: float, mrh: float | None) -> float:
