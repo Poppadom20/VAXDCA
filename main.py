@@ -129,7 +129,16 @@ async def dashboard(request: Request):
         1 if w.get("signal_status") == "approaching" else 2
     ))
 
+    closed = db.get_closed_trades(limit=100000)
+    realised_gbp = sum(t["profit_gbp"] for t in closed)
+    fund_total = sum(a["total_fund_gbp"] for a in accounts)
+
     return templates.TemplateResponse(request, "dashboard.html", {
+        "realised_gbp": realised_gbp,
+        "num_closed": len(closed),
+        "num_wins": sum(1 for t in closed if t["profit_gbp"] > 0),
+        "fund_total": fund_total,
+        "base_fund": fund_total - realised_gbp,
         "all_positions": all_positions,
         "signals": signals,
         "accounts": accounts,

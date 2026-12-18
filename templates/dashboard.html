@@ -65,11 +65,23 @@
     <span class="g-label">GBP/USD</span>
     <span class="fw-bold" style="color:rgba(255,255,255,.55)">{{ "%.4f"|format(fx_rate) }}</span>
   </div>
-  {% if all_positions %}
+  {% if all_positions or num_closed %}
+  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+    <span class="g-label">Trades</span>
+    <span class="fs-4 fw-bold" style="color:#00d4ff">{{ all_positions|length + num_closed }}</span>
+    <span class="d-block" style="font-size:.72rem;color:rgba(255,255,255,.4);margin-top:1px">
+      {{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}
+    </span>
+  </div>
   <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
     <span class="g-label">Portfolio P&amp;L</span>
     <span class="fs-4 fw-bold" id="portfolio-pl-gbp" style="color:rgba(255,255,255,.3)">—</span>
     <span class="d-block" id="portfolio-pl-pct" style="font-size:.72rem;color:rgba(255,255,255,.3);margin-top:1px">loading…</span>
+  </div>
+  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+    <span class="g-label">Portfolio Value</span>
+    <span class="fs-4 fw-bold" id="portfolio-value" style="color:#a78bfa">—</span>
+    <span class="d-block" id="portfolio-value-sub" style="font-size:.72rem;color:rgba(255,255,255,.4);margin-top:1px">cash + open positions</span>
   </div>
   {% endif %}
   <div class="ms-auto d-none d-md-flex gap-2">
@@ -237,14 +249,15 @@
   // Collect all symbols across positions + signals
   const posCards = document.querySelectorAll('.pos-card[data-sym]');
   const symbols = [...new Set([...posCards].map(c => c.dataset.sym))];
-  if (!symbols.length) return;
 
   async function refresh() {
-    let data;
-    try {
-      const r = await fetch('/api/prices?symbols=' + encodeURIComponent(symbols.join(',')));
-      data = await r.json();
-    } catch (e) { return; }
+    let data = {};
+    if (symbols.length) {
+      try {
+        const r = await fetch('/api/prices?symbols=' + encodeURIComponent(symbols.join(',')));
+        data = await r.json();
+      } catch (e) { return; }
+    }
 
     let totalPlGbp = 0, totalInvestedGbp = 0, hasAllPrices = true;
 
@@ -293,20 +306,33 @@
       }
     });
 
-    // Portfolio total P&L
+    // Portfolio total P&L = realised (closed trades, permanent) + unrealised (open, live)
+    const realised   = parseFloat('{{ realised_gbp }}') || 0;
+    const baseFund   = parseFloat('{{ base_fund }}') || 0;
+    const fundTotal  = parseFloat('{{ fund_total }}') || 0;
+    const costOpen   = parseFloat('{{ total_gbp_invested }}') || 0;
+    const fmt = v => `${v < 0 ? '-' : ''}£${Math.abs(v).toLocaleString('en-GB', {maximumFractionDigits: 0})}`;
     const plGbpEl  = document.getElementById('portfolio-pl-gbp');
     const plPctEl  = document.getElementById('portfolio-pl-pct');
-    if (plGbpEl && totalInvestedGbp > 0) {
-      const totalPct = totalPlGbp / totalInvestedGbp * 100;
-      const col  = totalPlGbp >= 0 ? '#00ff88' : '#ff4466';
-      const sign = totalPlGbp >= 0 ? '+' : '';
-      plGbpEl.textContent = `${sign}£${Math.abs(totalPlGbp).toFixed(0)}`;
+    if (plGbpEl) {
+      const total = realised + totalPlGbp;
+      const col  = total >= 0 ? '#00ff88' : '#ff4466';
+      plGbpEl.textContent = (total >= 0 ? '+' : '') + fmt(total);
       plGbpEl.style.color = col;
       plGbpEl.style.textShadow = `0 0 14px ${col}66`;
       if (plPctEl) {
-        plPctEl.textContent = `${sign}${totalPct.toFixed(2)}% on £${totalInvestedGbp.toFixed(0)} invested`;
+        const pct = baseFund > 0 ? total / baseFund * 100 : 0;
+        plPctEl.textContent = `${fmt(realised)} realised · ${fmt(totalPlGbp)} open · ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
         plPctEl.style.color = col;
       }
+    }
+    // Portfolio value = fund (deposits + realised) + unrealised. Cash = fund - cost of open positions.
+    const valEl = document.getElementById('portfolio-value');
+    if (valEl) {
+      valEl.textContent = fmt(fundTotal + totalPlGbp);
+      const cash = fundTotal - costOpen;
+      document.getElementById('portfolio-value-sub').textContent =
+        `${fmt(cash)} cash · ${fmt(costOpen + totalPlGbp)} invested`;
     }
   }
 
