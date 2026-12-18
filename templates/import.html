@@ -96,10 +96,15 @@
   </div>
   {% endif %}
   <form method="post" action="/import/parse" enctype="multipart/form-data" id="import-form">
-    <input type="file" name="screenshots" accept="image/*" multiple required
-           class="form-control form-control-sm bg-dark text-white border-secondary mb-3">
-    <button class="btn btn-sm btn-outline-info" id="import-btn">Read screenshots</button>
-    <small class="text-muted ms-2">You can pick several at once. Nothing is saved until you confirm.</small>
+    <div class="drop-zone mb-3" id="drop-zone">
+      <i class="bi bi-cloud-arrow-up"></i>
+      <span id="dz-text">Drop Trading 212 screenshots here, paste them (Ctrl/Cmd+V), or click to choose</span>
+    </div>
+    <input type="file" name="screenshots" id="file-input" accept="image/*" multiple hidden>
+    <ul class="list-unstyled small mb-3" id="file-list" style="color:rgba(255,255,255,.7)"></ul>
+    <button class="btn btn-sm btn-outline-info" id="import-btn" disabled>Read screenshots</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="clear-btn" style="display:none">Clear</button>
+    <small class="text-muted ms-2">Add as many as you like, in several drops if needed. Nothing is saved until you confirm.</small>
   </form>
   <hr class="border-secondary">
   <a href="/import/manual" class="btn btn-sm btn-outline-success">Enter a trade manually</a>
@@ -153,11 +158,57 @@
 
 {% endblock %}
 {% block extra_js %}
+<style>
+.drop-zone {
+  border: 1.5px dashed rgba(255,255,255,.25); border-radius: 10px; padding: 1.5rem;
+  text-align: center; cursor: pointer; color: rgba(255,255,255,.5); font-size: .85rem;
+  transition: border-color .15s, background .15s;
+}
+.drop-zone i { font-size: 1.6rem; display: block; }
+.drop-zone.over { border-color: #00d4ff; background: rgba(0,212,255,.07); color: #00d4ff; }
+</style>
 <script>
-  const f = document.getElementById('import-form');
-  if (f) f.addEventListener('submit', () => {
-    const b = document.getElementById('import-btn');
-    b.disabled = true; b.textContent = 'Reading…';
-  });
+(function () {
+  const form = document.getElementById('import-form');
+  if (!form) return;
+  const zone = document.getElementById('drop-zone');
+  const input = document.getElementById('file-input');
+  const list = document.getElementById('file-list');
+  const btn = document.getElementById('import-btn');
+  const clear = document.getElementById('clear-btn');
+  let files = [];
+
+  function render() {
+    const dt = new DataTransfer();
+    files.forEach(f => dt.items.add(f));
+    input.files = dt.files;
+    list.innerHTML = '';
+    files.forEach((f, i) => {
+      const li = document.createElement('li');
+      li.textContent = `${f.name || 'pasted image'} (${Math.round(f.size / 1024)} KB) `;
+      const x = document.createElement('a');
+      x.href = '#'; x.textContent = '✕'; x.style.color = 'rgba(255,68,100,.7)';
+      x.onclick = e => { e.preventDefault(); files.splice(i, 1); render(); };
+      li.appendChild(x);
+      list.appendChild(li);
+    });
+    btn.disabled = !files.length;
+    btn.textContent = files.length ? `Read ${files.length} screenshot${files.length > 1 ? 's' : ''}` : 'Read screenshots';
+    clear.style.display = files.length ? '' : 'none';
+  }
+  function add(newFiles) {
+    [...newFiles].filter(f => f.type.startsWith('image/')).forEach(f => files.push(f));
+    render();
+  }
+
+  zone.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => { add(input.files); });
+  ['dragenter', 'dragover'].forEach(e => zone.addEventListener(e, ev => { ev.preventDefault(); zone.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(e => zone.addEventListener(e, ev => { ev.preventDefault(); zone.classList.remove('over'); }));
+  zone.addEventListener('drop', ev => add(ev.dataTransfer.files));
+  document.addEventListener('paste', ev => add([...ev.clipboardData.items].filter(i => i.kind === 'file').map(i => i.getAsFile())));
+  clear.addEventListener('click', () => { files = []; render(); });
+  form.addEventListener('submit', () => { btn.disabled = true; btn.textContent = 'Reading…'; });
+})();
 </script>
 {% endblock %}
