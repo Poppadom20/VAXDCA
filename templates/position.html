@@ -874,6 +874,75 @@ details > summary::-webkit-details-marker { display:none; }
     </div>
     {% endif %}
 
+    <!-- Log a Sale -->
+    <div class="g-card" id="log-sale">
+      <div class="sec-title">Log a Sale</div>
+      {% if sale_msg %}
+      {% set kind, _, text = sale_msg.partition(':') %}
+      <div class="alert py-2 small {{ 'alert-success' if kind == 'ok' else 'alert-danger' }}">{{ text }}</div>
+      {% endif %}
+      <form method="post" action="/position/{{ item.symbol }}/sell">
+        <input type="hidden" name="account_id" value="{{ active_account.id }}">
+        <div class="row g-2">
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Shares sold{% if positions %} (blank = all){% endif %}</label>
+            <input type="number" name="shares_sold" step="any" {{ '' if positions else 'required' }}
+                   placeholder="{{ (positions|sum(attribute='shares_bought'))|round(4) if positions else '' }}"
+                   class="form-control form-control-sm bg-dark text-white border-secondary">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Date</label>
+            <input type="date" name="sell_date" value="{{ now().strftime('%Y-%m-%d') }}" required
+                   class="form-control form-control-sm bg-dark text-white border-secondary">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Sell price (USD)</label>
+            <input type="number" name="sell_price_usd" step="0.01" required
+                   class="form-control form-control-sm bg-dark text-white border-secondary">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">Received (GBP)</label>
+            <input type="number" name="proceeds_gbp" step="0.01" required
+                   class="form-control form-control-sm bg-dark text-white border-secondary">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">FX rate</label>
+            <input type="number" name="fx_rate" step="0.0001" value="{{ '%.4f'|format(fx_rate) }}" required
+                   class="form-control form-control-sm bg-dark text-white border-secondary">
+          </div>
+          <div class="col-6">
+            <label class="form-label small text-muted" style="font-size:0.7rem">
+              Original cost (GBP){% if positions %} (optional){% else %} (needed, no open entries){% endif %}
+            </label>
+            <input type="number" name="cost_gbp" step="0.01" {{ '' if positions else 'required' }}
+                   class="form-control form-control-sm bg-dark text-white border-secondary">
+          </div>
+          <div class="col-12">
+            <button type="submit" class="btn btn-sm btn-outline-danger w-100"
+                    onclick="return confirm('Record this sale and update the account fund?')">
+              <i class="bi bi-box-arrow-up-right me-1"></i>Log Sale
+            </button>
+          </div>
+        </div>
+        <small class="text-muted d-block mt-2" style="font-size:0.68rem">
+          Closes the position (or part of it), records the profit and adds it to the {{ active_account.name }} fund.
+          Or <a href="/import">import from a screenshot</a>.
+        </small>
+      </form>
+      {% if closed_trades %}
+      <div class="mt-3 pt-2" style="border-top:1px solid rgba(255,255,255,.07)">
+        <div class="g-label mb-1">Closed trades</div>
+        {% for t in closed_trades %}
+        <div class="d-flex justify-content-between small" style="color:rgba(255,255,255,.7)">
+          <span>{{ t.sell_date }} · {{ '%.2f'|format(t.shares_sold) }} @ ${{ '%.2f'|format(t.sell_price_usd) }}</span>
+          <span class="{{ 'text-success' if t.profit_gbp >= 0 else 'text-danger' }}">
+            {{ '+' if t.profit_gbp >= 0 }}£{{ '{:,.2f}'.format(t.profit_gbp) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
   </div>
 </div>
 

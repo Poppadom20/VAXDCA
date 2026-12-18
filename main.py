@@ -307,7 +307,8 @@ async def remove_from_watchlist(symbol: str):
 # ---------------------------------------------------------------------------
 
 @app.get("/position/{symbol}", response_class=HTMLResponse)
-async def position_detail(request: Request, symbol: str, account: int = Query(default=1)):
+async def position_detail(request: Request, symbol: str, account: int = Query(default=1),
+                          sale: str = Query(default="")):
     symbol = symbol.upper()
     item = db.get_watchlist_item(symbol)
     stock = db.get_stock(symbol)
@@ -394,6 +395,8 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
         "cycle_timing": cycle_timing,
         "price_stats": price_stats,
         "recent_news": recent_news,
+        "sale_msg": sale,
+        "closed_trades": [t for t in db.get_closed_trades() if t["symbol"] == symbol],
         "sector_conflict": sector_conflict,
         "sector_conflict_symbols": [s for s in occupied_sectors.get(this_sector or "", []) if s != symbol],
     })
@@ -591,6 +594,39 @@ async def update_account(
         "notes": notes,
     })
     return RedirectResponse(url="/accounts", status_code=303)
+
+
+@app.post("/position/{symbol}/sell")
+async def log_position_sale(
+    symbol: str,
+    account_id: int = Form(default=1),
+    shares_sold: Optional[float] = Form(default=None),
+    sell_price_usd: float = Form(...),
+    proceeds_gbp: float = Form(...),
+    fx_rate: float = Form(...),
+    sell_date: str = Form(...),
+    cost_gbp: Optional[float] = Form(default=None),
+):
+    symbol = symbol.upper()
+    held = sum(p["shares_bought"] for p in db.get_positions(symbol, account_id=account_id))
+    shares = shares_sold if shares_sold else held
+    if not shares:
+        return RedirectResponse(url=f"/position/{symbol}?account={account_id}&sale=error:Enter+the+number+of+shares+sold",
+                                status_code=303)
+    if db.closed_trade_exists(symbol, account_id, sell_date, shares):
+        return RedirectResponse(url=f"/position/{symbol}?account={account_id}&sale=error:That+sale+is+already+recorded",
+                                status_code=303)
+    try:
+        t = db.record_sell(symbol, account_id, shares, sell_price_usd, proceeds_gbp, fx_rate,
+                           sell_date, "Logged manually", cost_override=cost_gbp)
+    except ValueError as e:
+        from urllib.parse import quote_plus
+        return RedirectResponse(url=f"/position/{symbol}?account={account_id}&sale=error:{quote_plus(str(e))}",
+                                status_code=303)
+    from urllib.parse import quote_plus
+    sign = "+" if t["profit_gbp"] >= 0 else "-"
+    msg = f"Sale logged: {sign}£{abs(t['profit_gbp']):,.2f}. {t['account_name']} fund now £{t['fund_after']:,.2f}"
+    return RedirectResponse(url=f"/position/{symbol}?account={account_id}&sale=ok:{quote_plus(msg)}", status_code=303)
 
 
 @app.post("/position/{symbol}/delete-entry/{entry_id}")

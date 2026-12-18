@@ -369,7 +369,8 @@ def delete_position(position_id: int, symbol: str = None):
 
 
 def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd: float,
-                proceeds_gbp: float, fx_rate: float, sell_date: str, notes: str = ""):
+                proceeds_gbp: float, fx_rate: float, sell_date: str, notes: str = "",
+                cost_override: float = None):
     """Close (fully or partly) a position and log the realised result.
 
     Cost basis is taken pro-rata from the open entries. A sale of >= 99.5% of
@@ -383,24 +384,30 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
             "SELECT * FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id)
         ).fetchall()
         if not rows:
-            raise ValueError(f"No open {symbol} position in account {account_id}")
-        total_shares = sum(r["shares_bought"] for r in rows)
-        frac = min(1.0, shares_sold / total_shares) if total_shares else 1.0
-        full_close = frac >= 0.995
-        if full_close:
-            frac = 1.0
-        cost_gbp = sum(r["amount_gbp"] for r in rows) * frac
-        first_entry = min(r["entry_date"] for r in rows)
-        if full_close:
-            conn.execute("DELETE FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id))
-            conn.execute("UPDATE watchlist SET invested=0 WHERE symbol=?", (symbol,))
+            # Entries already removed by hand: log the sale against a cost basis the user supplies
+            if cost_override is None:
+                raise ValueError(f"No open {symbol} position in account {account_id}. "
+                                 "Enter the original cost in £ to log it anyway.")
+            cost_gbp = cost_override
+            first_entry = None
         else:
-            keep = 1.0 - frac
-            for r in rows:
-                conn.execute(
-                    "UPDATE positions SET shares_bought=?, amount_gbp=?, amount_usd=? WHERE id=?",
-                    (r["shares_bought"] * keep, r["amount_gbp"] * keep, r["amount_usd"] * keep, r["id"]),
-                )
+            total_shares = sum(r["shares_bought"] for r in rows)
+            frac = min(1.0, shares_sold / total_shares) if total_shares else 1.0
+            full_close = frac >= 0.995
+            if full_close:
+                frac = 1.0
+            cost_gbp = cost_override if cost_override is not None else sum(r["amount_gbp"] for r in rows) * frac
+            first_entry = min(r["entry_date"] for r in rows)
+            if full_close:
+                conn.execute("DELETE FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id))
+                conn.execute("UPDATE watchlist SET invested=0 WHERE symbol=?", (symbol,))
+            else:
+                keep = 1.0 - frac
+                for r in rows:
+                    conn.execute(
+                        "UPDATE positions SET shares_bought=?, amount_gbp=?, amount_usd=? WHERE id=?",
+                        (r["shares_bought"] * keep, r["amount_gbp"] * keep, r["amount_usd"] * keep, r["id"]),
+                    )
         profit = proceeds_gbp - cost_gbp
         profit_pct = profit / cost_gbp if cost_gbp else None
         cur = conn.execute("""
