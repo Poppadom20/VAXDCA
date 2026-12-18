@@ -402,8 +402,17 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
         """, (symbol, account_id, shares_sold, sell_price_usd, proceeds_gbp, cost_gbp,
               profit, profit_pct, fx_rate, sell_date, first_entry, notes))
+        # Realised profit/loss changes the fund the per-position sizing is based on
+        acct = conn.execute("SELECT name, total_fund_gbp FROM accounts WHERE id=?", (account_id,)).fetchone()
+        fund_before = fund_after = None
+        if acct:
+            fund_before = acct["total_fund_gbp"]
+            fund_after = fund_before + profit
+            conn.execute("UPDATE accounts SET total_fund_gbp=? WHERE id=?", (fund_after, account_id))
         conn.commit()
-        return dict(conn.execute("SELECT * FROM closed_trades WHERE id=?", (cur.lastrowid,)).fetchone())
+        out = dict(conn.execute("SELECT * FROM closed_trades WHERE id=?", (cur.lastrowid,)).fetchone())
+        out.update(account_name=acct["name"] if acct else None, fund_before=fund_before, fund_after=fund_after)
+        return out
 
 
 def get_closed_trades(limit=200):

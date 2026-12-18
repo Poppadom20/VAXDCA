@@ -183,5 +183,20 @@ def apply_row(r: dict) -> str:
         fx_rate=r["fx_rate"], sell_date=r["date"], notes="Imported from screenshot",
     )
     sign = "+" if t["profit_gbp"] >= 0 else "-"
-    return (f"Sold {r['shares']:g} {sym} at ${r['price_usd']:,.2f} for £{r['amount_gbp']:,.2f}: "
+    text = (f"Sold {r['shares']:g} {sym} at ${r['price_usd']:,.2f} for £{r['amount_gbp']:,.2f}: "
             f"{sign}£{abs(t['profit_gbp']):,.2f} ({(t['profit_pct'] or 0)*100:+.1f}%)")
+    if t.get("fund_after") is not None:
+        text += f". {t['account_name']} fund £{t['fund_before']:,.2f} → £{t['fund_after']:,.2f}"
+    return text
+
+
+def blank_row() -> dict:
+    """An empty row for manual entry."""
+    from datetime import datetime
+    acct = db.get_accounts()[0]
+    return {
+        "side": "buy", "symbol": "", "account_id": acct["id"], "shares": "", "price_usd": "",
+        "amount_gbp": "", "fx_rate": round(fetcher.get_gbp_usd(), 6),
+        "date": datetime.utcnow().strftime("%Y-%m-%d"), "entry_level": -0.2,
+        "result_gbp": None, "include": True, "notes": "",
+    }

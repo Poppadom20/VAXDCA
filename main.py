@@ -650,6 +650,12 @@ async def import_page(request: Request):
     return templates.TemplateResponse(request, "import.html", _import_ctx())
 
 
+@app.get("/import/manual", response_class=HTMLResponse)
+async def import_manual(request: Request):
+    return templates.TemplateResponse(request, "import.html",
+                                      _import_ctx(rows=[trade_import.blank_row()], manual=True))
+
+
 @app.post("/import/parse", response_class=HTMLResponse)
 async def import_parse(request: Request, screenshots: list[UploadFile] = File(...)):
     images = [(f.filename, await f.read()) for f in screenshots if f.filename]
