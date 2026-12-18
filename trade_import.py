@@ -100,9 +100,11 @@ def _snap_level(price: float, mrh: float | None) -> float:
     return max(-0.9, min(-0.1, round(drop * 10) / 10))
 
 
-def build_rows(raw: list[dict]) -> list[dict]:
+def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[dict]:
     """Normalise model output into editable preview rows, filling gaps and flagging problems."""
     accounts = db.get_accounts()
+    if default_account_id:
+        accounts = sorted(accounts, key=lambda a: a["id"] != default_account_id)
     live_fx = fetcher.get_gbp_usd()
     rows = []
     for t in raw:

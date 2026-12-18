@@ -584,10 +584,26 @@ async def add_position_entry(
 @app.get("/accounts", response_class=HTMLResponse)
 async def accounts_page(request: Request):
     accounts = db.get_accounts()
+    for a in accounts:
+        a["deposits"] = db.get_deposits(a["id"])
+        a["deposits_total"] = sum(d["amount_gbp"] for d in a["deposits"])
     return templates.TemplateResponse(request, "accounts.html", {
         "accounts": accounts,
         "fx_rate": fetcher.get_gbp_usd(),
     })
+
+
+@app.post("/accounts/{account_id}/deposit")
+async def add_account_deposit(account_id: int, amount_gbp: float = Form(...), deposit_date: str = Form(...)):
+    if not db.deposit_exists(account_id, deposit_date, amount_gbp):
+        db.add_deposit(account_id, amount_gbp, deposit_date, "Added manually")
+    return RedirectResponse(url="/accounts", status_code=303)
+
+
+@app.post("/accounts/deposit/{deposit_id}/delete")
+async def delete_account_deposit(deposit_id: int):
+    db.delete_deposit(deposit_id)
+    return RedirectResponse(url="/accounts", status_code=303)
 
 
 @app.post("/accounts/{account_id}/update")
@@ -702,12 +718,13 @@ async def import_manual(request: Request):
 
 
 @app.post("/import/parse", response_class=HTMLResponse)
-async def import_parse(request: Request, screenshots: list[UploadFile] = File(...)):
+async def import_parse(request: Request, screenshots: list[UploadFile] = File(...),
+                       account_id: Optional[int] = Form(default=None)):
     images = [(f.filename, await f.read()) for f in screenshots if f.filename]
     try:
         if not images:
             raise trade_import.ImportError_("Choose at least one screenshot.")
-        rows = trade_import.build_rows(trade_import.extract_trades(images))
+        rows = trade_import.build_rows(trade_import.extract_trades(images), account_id)
         if not rows:
             raise trade_import.ImportError_("No filled buy or sell trades found in those screenshots.")
     except trade_import.ImportError_ as e:

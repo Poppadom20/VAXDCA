@@ -459,6 +459,23 @@ def add_deposit(account_id: int, amount_gbp: float, deposit_date: str, notes: st
         return {"account_name": acct["name"], "fund_before": acct["total_fund_gbp"], "fund_after": after}
 
 
+def get_deposits(account_id: int):
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM deposits WHERE account_id=? ORDER BY deposit_date DESC, id DESC", (account_id,)
+        ).fetchall()]
+
+
+def delete_deposit(deposit_id: int):
+    with get_conn() as conn:
+        r = conn.execute("SELECT account_id FROM deposits WHERE id=?", (deposit_id,)).fetchone()
+        if not r:
+            return
+        conn.execute("DELETE FROM deposits WHERE id=?", (deposit_id,))
+        _recompute_fund(conn, r["account_id"])
+        conn.commit()
+
+
 def deposit_exists(account_id: int, deposit_date: str, amount_gbp: float) -> bool:
     with get_conn() as conn:
         return conn.execute("SELECT 1 FROM deposits WHERE account_id=? AND deposit_date=? AND ABS(amount_gbp-?)<0.005",
