@@ -106,28 +106,34 @@
   </div>
 </div>
 
-{# ── Secondary stats: four equal tiles ────────────────────────────────── #}
-<div class="row row-cols-2 row-cols-lg-4 g-3 mb-4">
-  <div class="col"><div class="tile t-activity">
-    <span class="g-label">Positions held</span>
-    <span class="v" style="color:#00d4ff">{{ all_positions|length }}</span>
-    <span class="sub">of {{ accounts[0].num_positions if accounts else 4 }} slots</span>
-  </div></div>
-  <div class="col"><div class="tile t-activity">
-    <span class="g-label">Signals active</span>
-    <span class="v" style="color:#ffc107">{{ num_signals }}</span>
-    <span class="sub">ready &amp; approaching</span>
-  </div></div>
-  <div class="col"><div class="tile t-activity">
-    <span class="g-label">Trades</span>
-    <span class="v" style="color:#00d4ff">{{ all_positions|length + num_closed }}</span>
-    <span class="sub">{{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}</span>
-  </div></div>
-  <div class="col"><div class="tile t-fx">
-    <span class="g-label">GBP / USD</span>
-    <span class="v" style="color:rgba(255,255,255,.7)">{{ "%.4f"|format(fx_rate) }}</span>
-    <span class="sub">used for live values</span>
-  </div></div>
+{# ── Secondary stats: FX under the hero (same width), three activity tiles under the six above ── #}
+<div class="row g-3 mb-4">
+  <div class="col-lg-4">
+    <div class="tile t-fx">
+      <span class="g-label">GBP / USD</span>
+      <span class="v" style="color:rgba(255,255,255,.85)">{{ "%.4f"|format(fx_rate) }}</span>
+      <span class="sub">used for live values</span>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="row row-cols-1 row-cols-md-3 g-3 h-100">
+      <div class="col"><div class="tile t-activity">
+        <span class="g-label">Positions held</span>
+        <span class="v" style="color:#00d4ff">{{ all_positions|length }}</span>
+        <span class="sub">of {{ accounts[0].num_positions if accounts else 4 }} slots</span>
+      </div></div>
+      <div class="col"><div class="tile t-activity">
+        <span class="g-label">Signals active</span>
+        <span class="v" style="color:#ffc107">{{ num_signals }}</span>
+        <span class="sub">ready &amp; approaching</span>
+      </div></div>
+      <div class="col"><div class="tile t-activity">
+        <span class="g-label">Trades</span>
+        <span class="v" style="color:#00d4ff">{{ all_positions|length + num_closed }}</span>
+        <span class="sub">{{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}</span>
+      </div></div>
+    </div>
+  </div>
 </div>
 
 <div class="row g-4">
