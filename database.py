@@ -507,6 +507,28 @@ def delete_interest(interest_id: int):
         conn.commit()
 
 
+def reset_trade_data() -> dict:
+    """Wipe positions, closed trades, deposits and interest so history can be re-imported.
+
+    Keeps the watchlist, stock data, MRH/calculator settings and the accounts themselves
+    (slots, notes). A timestamped copy of the database file is saved first.
+    """
+    import shutil
+    backup = DB_PATH.with_name(f"{DB_PATH.name}.bak-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}")
+    with get_conn() as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    shutil.copy2(DB_PATH, backup)
+    counts = {}
+    with get_conn() as conn:
+        for t in ("positions", "closed_trades", "deposits", "interest"):
+            counts[t] = conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            conn.execute(f"DELETE FROM {t}")
+        conn.execute("UPDATE watchlist SET invested=0")
+        conn.commit()
+    counts["backup"] = backup.name
+    return counts
+
+
 def get_deposits(account_id: int):
     with get_conn() as conn:
         return [dict(r) for r in conn.execute(

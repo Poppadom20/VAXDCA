@@ -738,6 +738,17 @@ async def import_manual(request: Request):
                                       _import_ctx(rows=[trade_import.blank_row()], manual=True))
 
 
+@app.post("/import/reset", response_class=HTMLResponse)
+async def import_reset(request: Request, confirm: str = Form(default="")):
+    if confirm.strip() != "RESET":
+        return templates.TemplateResponse(request, "import.html",
+                                          _import_ctx(error='Type RESET exactly to confirm. Nothing was deleted.'))
+    c = db.reset_trade_data()
+    msg = (f"Reset done: removed {c['positions']} entries, {c['closed_trades']} closed trades, "
+           f"{c['deposits']} deposits and {c['interest']} interest payments. Backup saved as {c['backup']}.")
+    return templates.TemplateResponse(request, "import.html", _import_ctx(results=[{"ok": True, "text": msg}]))
+
+
 @app.post("/import/parse", response_class=HTMLResponse)
 async def import_parse(request: Request, screenshots: list[UploadFile] = File(...),
                        account_id: Optional[int] = Form(default=None)):

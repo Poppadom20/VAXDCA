@@ -137,6 +137,20 @@
   {% endif %}
 </div>
 
+<div class="g-card mb-4" style="border-color:rgba(255,68,100,.35)">
+  <div class="sec-title" style="color:#ff4464">Reset trade data</div>
+  <small class="text-muted d-block mb-2">
+    Deletes every logged entry, closed trade, deposit and interest payment so you can re-import your history from screenshots.
+    Your watchlist, stock data, MRH settings and accounts are kept. A backup copy of the database is saved first.
+  </small>
+  <form method="post" action="/import/reset" class="d-flex gap-2 align-items-center">
+    <input name="confirm" placeholder="Type RESET to confirm" autocomplete="off"
+           class="form-control form-control-sm bg-dark text-white border-secondary" style="max-width:220px">
+    <button class="btn btn-sm btn-outline-danger"
+            onclick="return confirm('This deletes all entries, closed trades, deposits and interest. Continue?')">Reset</button>
+  </form>
+</div>
+
 {% endblock %}
 {% block extra_js %}
 <script>
