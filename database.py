@@ -612,12 +612,15 @@ def closed_trade_exists(symbol: str, account_id: int, sell_date: str, shares_sol
 
 
 def position_exists(symbol: str, account_id: int, entry_date: str, shares: float) -> bool:
+    """True if a buy with this symbol/date/size is already recorded (open or in a closed position)."""
     with get_conn() as conn:
-        r = conn.execute(
-            "SELECT 1 FROM positions WHERE symbol=? AND account_id=? AND entry_date=? "
-            "AND ABS(shares_bought-?) < 0.01", (symbol.upper(), account_id, entry_date, shares)
-        ).fetchone()
-        return r is not None
+        for table in ("positions", "closed_entries"):
+            if conn.execute(
+                f"SELECT 1 FROM {table} WHERE symbol=? AND account_id=? AND entry_date=? "
+                "AND ABS(shares_bought-?) < 0.01", (symbol.upper(), account_id, entry_date, shares)
+            ).fetchone():
+                return True
+        return False
 
 
 def get_invested_symbols(account_id=None):

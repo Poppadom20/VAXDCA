@@ -206,6 +206,15 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
 def apply_row(r: dict) -> str:
     """Write one confirmed row to the database. Returns a human summary."""
     sym = r["symbol"].upper()
+    # Re-check at save time: the preview may have been opened before the same rows were saved elsewhere
+    dup = {
+        "deposit": lambda: db.deposit_exists(r["account_id"], r["date"], r["amount_gbp"]),
+        "interest": lambda: db.interest_exists(r["account_id"], r["date"], r["amount_gbp"]),
+        "buy": lambda: db.position_exists(sym, r["account_id"], r["date"], r["shares"]),
+        "sell": lambda: db.closed_trade_exists(sym, r["account_id"], r["date"], r["shares"]),
+    }[r["side"]]
+    if dup():
+        return f"Skipped {r['side']} {sym or ''} {r['date']} £{r['amount_gbp']:,.2f}: already recorded".replace("  ", " ")
     if r["side"] == "deposit":
         d = db.add_deposit(r["account_id"], r["amount_gbp"], r["date"], "Imported from screenshot")
         return (f"Deposited £{r['amount_gbp']:,.2f} into {d['account_name']}. "
