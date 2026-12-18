@@ -133,6 +133,14 @@ def init_db():
             notes TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS interest (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id INTEGER NOT NULL DEFAULT 1,
+            amount_gbp REAL NOT NULL,
+            interest_date TEXT NOT NULL,
+            notes TEXT
+        );
+
         CREATE TABLE IF NOT EXISTS closed_trades (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             symbol TEXT NOT NULL,
@@ -429,7 +437,7 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
 
 
 def _recompute_fund(conn, account_id: int, fallback_delta: float = 0.0) -> float:
-    """Account fund = recorded deposits + realised profit, once any deposit is recorded.
+    """Account fund = recorded deposits + realised profit + cash interest, once any deposit is recorded.
 
     Accounts with no deposits yet (fund typed in by hand) just get the delta applied.
     Returns the new fund.
@@ -440,7 +448,9 @@ def _recompute_fund(conn, account_id: int, fallback_delta: float = 0.0) -> float
     if dep[0]:
         profit = conn.execute("SELECT COALESCE(SUM(profit_gbp),0) FROM closed_trades WHERE account_id=?",
                               (account_id,)).fetchone()[0]
-        new = dep[1] + profit
+        interest = conn.execute("SELECT COALESCE(SUM(amount_gbp),0) FROM interest WHERE account_id=?",
+                                (account_id,)).fetchone()[0]
+        new = dep[1] + profit + interest
     else:
         new = cur + fallback_delta
     conn.execute("UPDATE accounts SET total_fund_gbp=? WHERE id=?", (new, account_id))
@@ -457,6 +467,44 @@ def add_deposit(account_id: int, amount_gbp: float, deposit_date: str, notes: st
         after = _recompute_fund(conn, account_id)
         conn.commit()
         return {"account_name": acct["name"], "fund_before": acct["total_fund_gbp"], "fund_after": after}
+
+
+def add_interest(account_id: int, amount_gbp: float, interest_date: str, notes: str = ""):
+    with get_conn() as conn:
+        acct = conn.execute("SELECT name, total_fund_gbp FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if not acct:
+            raise ValueError(f"No account {account_id}")
+        conn.execute("INSERT INTO interest (account_id, amount_gbp, interest_date, notes) VALUES (?,?,?,?)",
+                     (account_id, amount_gbp, interest_date, notes))
+        after = _recompute_fund(conn, account_id)
+        conn.commit()
+        return {"account_name": acct["name"], "fund_before": acct["total_fund_gbp"], "fund_after": after}
+
+
+def interest_exists(account_id: int, interest_date: str, amount_gbp: float) -> bool:
+    with get_conn() as conn:
+        return conn.execute("SELECT 1 FROM interest WHERE account_id=? AND interest_date=? AND ABS(amount_gbp-?)<0.005",
+                            (account_id, interest_date, amount_gbp)).fetchone() is not None
+
+
+def get_interest(account_id: int = None):
+    with get_conn() as conn:
+        if account_id:
+            rows = conn.execute("SELECT * FROM interest WHERE account_id=? ORDER BY interest_date DESC, id DESC",
+                                (account_id,)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM interest ORDER BY interest_date DESC, id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+
+def delete_interest(interest_id: int):
+    with get_conn() as conn:
+        r = conn.execute("SELECT account_id FROM interest WHERE id=?", (interest_id,)).fetchone()
+        if not r:
+            return
+        conn.execute("DELETE FROM interest WHERE id=?", (interest_id,))
+        _recompute_fund(conn, r["account_id"])
+        conn.commit()
 
 
 def get_deposits(account_id: int):

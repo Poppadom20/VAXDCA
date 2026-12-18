@@ -47,6 +47,7 @@
               <option value="buy" {{ 'selected' if r.side == 'buy' }}>Buy</option>
               <option value="sell" {{ 'selected' if r.side == 'sell' }}>Sell</option>
               <option value="deposit" {{ 'selected' if r.side == 'deposit' }}>Deposit</option>
+              <option value="interest" {{ 'selected' if r.side == 'interest' }}>Interest</option>
             </select>
           </td>
           <td><input name="symbol" value="{{ r.symbol }}" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:80px"></td>

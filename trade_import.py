@@ -13,6 +13,7 @@ import os
 import re
 
 import requests
+from datetime import datetime
 
 import database as db
 import fetcher
@@ -23,12 +24,12 @@ API_URL = "https://api.anthropic.com/v1/messages"
 MODEL = os.getenv("TRADE_IMPORT_MODEL", "claude-sonnet-5-5")
 
 PROMPT = """These are screenshots from the Trading 212 web app (History list and/or a single order's detail panel).
-Extract every FILLED share trade you can see. Also extract deposits (e.g. "Inbound SIPP Transfer", "Deposit") as side "deposit". Ignore interest, dividends and anything Cancelled.
+Extract every FILLED share trade you can see. Also extract deposits (e.g. "Inbound SIPP Transfer", "Deposit") as side "deposit". Also extract each "Interest on cash" row as side "interest" (amount_gbp = the positive amount; date from the day heading it sits under; "Today" and "Yesterday" headings mean {today} and the day before). Ignore dividends and anything Cancelled.
 
 Return ONLY a JSON array, no prose. One object per trade:
 {
-  "side": "buy" | "sell" | "deposit",
-  "ticker": for a deposit use null; otherwise US ticker symbol (e.g. "RDDT" for Reddit, "NVDA" for Nvidia, "FSLR" for First Solar),
+  "side": "buy" | "sell" | "deposit" | "interest",
+  "ticker": for a deposit or interest use null; otherwise US ticker symbol (e.g. "RDDT" for Reddit, "NVDA" for Nvidia, "FSLR" for First Solar),
   "company": name as shown,
   "shares": number of shares (full precision as shown),
   "price_usd": fill price per share in USD if shown, else null,
@@ -70,7 +71,7 @@ def extract_trades(images: list[tuple[str, bytes]]) -> list[dict]:
             "type": "base64", "media_type": _media_type(name, data),
             "data": base64.b64encode(data).decode(),
         }})
-    content.append({"type": "text", "text": PROMPT})
+    content.append({"type": "text", "text": PROMPT.replace("{today}", datetime.utcnow().strftime("%Y-%m-%d"))})
     try:
         r = requests.post(
             API_URL,
@@ -110,24 +111,24 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
     for t in raw:
         try:
             side = str(t.get("side", "")).lower()
-            if side not in ("buy", "sell", "deposit"):
+            if side not in ("buy", "sell", "deposit", "interest"):
                 continue
             symbol = str(t.get("ticker") or "").upper().strip()
-            shares = float(t.get("shares") or 0) if side != "deposit" else 0.0
+            shares = float(t.get("shares") or 0) if side not in ("deposit", "interest") else 0.0
             amount_gbp = abs(float(t["amount_gbp"]))
         except (KeyError, TypeError, ValueError):
             continue
         notes = []
-        if side == "deposit":
+        if side in ("deposit", "interest"):
             acct = accounts[0]
             label = (t.get("account") or "").lower()
             for a in accounts:
                 if label and a["name"].lower() in label:
                     acct = a
             date = str(t.get("date") or "")[:10]
-            dup = db.deposit_exists(acct["id"], date, amount_gbp)
+            dup = (db.deposit_exists if side == "deposit" else db.interest_exists)(acct["id"], date, amount_gbp)
             rows.append({
-                "side": "deposit", "symbol": "", "account_id": acct["id"], "shares": 0.0,
+                "side": side, "symbol": "", "account_id": acct["id"], "shares": 0.0,
                 "price_usd": 0.0, "amount_gbp": amount_gbp, "fx_rate": 0.0, "date": date,
                 "entry_level": None, "result_gbp": None, "include": not dup,
                 "notes": "Already recorded, left unticked" if dup else "",
@@ -188,6 +189,9 @@ def apply_row(r: dict) -> str:
         d = db.add_deposit(r["account_id"], r["amount_gbp"], r["date"], "Imported from screenshot")
         return (f"Deposited £{r['amount_gbp']:,.2f} into {d['account_name']}. "
                 f"Fund £{d['fund_before']:,.2f} → £{d['fund_after']:,.2f}")
+    if r["side"] == "interest":
+        d = db.add_interest(r["account_id"], r["amount_gbp"], r["date"], "Imported from screenshot")
+        return f"Interest £{r['amount_gbp']:,.2f} on {r['date']} added to {d['account_name']}"
     if r["side"] == "buy":
         w = db.get_watchlist_item(sym) or {}
         db.add_position(

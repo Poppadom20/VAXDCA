@@ -134,12 +134,15 @@ async def dashboard(request: Request):
     # Money put in = recorded deposits only (an account with none, like a hand-typed
     # placeholder fund, isn't counted until its deposits are recorded)
     capital_gbp = sum(d["amount_gbp"] for a in accounts for d in db.get_deposits(a["id"]))
+    interest_gbp = sum(i["amount_gbp"] for a in accounts if db.get_deposits(a["id"])
+                       for i in db.get_interest(a["id"]))
 
     return templates.TemplateResponse(request, "dashboard.html", {
         "realised_gbp": realised_gbp,
         "num_closed": len(closed),
         "num_wins": sum(1 for t in closed if t["profit_gbp"] > 0),
         "capital_gbp": capital_gbp,
+        "interest_gbp": interest_gbp,
         "all_positions": all_positions,
         "signals": signals,
         "accounts": accounts,
@@ -588,6 +591,8 @@ async def accounts_page(request: Request):
     for a in accounts:
         a["deposits"] = db.get_deposits(a["id"])
         a["deposits_total"] = sum(d["amount_gbp"] for d in a["deposits"])
+        a["interest"] = db.get_interest(a["id"])
+        a["interest_total"] = sum(i["amount_gbp"] for i in a["interest"])
     return templates.TemplateResponse(request, "accounts.html", {
         "accounts": accounts,
         "fx_rate": fetcher.get_gbp_usd(),
@@ -598,6 +603,19 @@ async def accounts_page(request: Request):
 async def add_account_deposit(account_id: int, amount_gbp: float = Form(...), deposit_date: str = Form(...)):
     if not db.deposit_exists(account_id, deposit_date, amount_gbp):
         db.add_deposit(account_id, amount_gbp, deposit_date, "Added manually")
+    return RedirectResponse(url="/accounts", status_code=303)
+
+
+@app.post("/accounts/{account_id}/interest")
+async def add_account_interest(account_id: int, amount_gbp: float = Form(...), interest_date: str = Form(...)):
+    if not db.interest_exists(account_id, interest_date, amount_gbp):
+        db.add_interest(account_id, amount_gbp, interest_date, "Added manually")
+    return RedirectResponse(url="/accounts", status_code=303)
+
+
+@app.post("/accounts/interest/{interest_id}/delete")
+async def delete_account_interest(interest_id: int):
+    db.delete_interest(interest_id)
     return RedirectResponse(url="/accounts", status_code=303)
 
 
