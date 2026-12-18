@@ -158,7 +158,9 @@ async def dashboard(request: Request):
 
 @app.get("/screener", response_class=HTMLResponse)
 async def screener(request: Request):
-    stocks = db.get_passing_stocks()
+    # Stocks we currently hold are hidden; they reappear once the position is sold
+    held = set(db.get_invested_symbols())
+    stocks = [s for s in db.get_passing_stocks() if s["symbol"] not in held]
     watchlist_items = db.get_watchlist()
     watchlist_map = {w["symbol"]: w for w in watchlist_items}
 
@@ -199,7 +201,7 @@ async def screener(request: Request):
     watch_candidates = db.get_watch_candidates()
     watch_stocks = []
     for s in watch_candidates:
-        if fetcher.passes_for_watch(s):
+        if s["symbol"] not in held and fetcher.passes_for_watch(s):
             w = watchlist_map.get(s["symbol"])
             s["on_watchlist"] = w is not None
             s["signal_status"] = w.get("signal_status", "no_mrh") if w else None
@@ -214,6 +216,7 @@ async def screener(request: Request):
         "stocks": rest,
         "hot_stocks": hot,
         "watch_stocks": watch_stocks,
+        "held_symbols": sorted(held),
         "occupied_sectors": occupied_sectors,
     })
 
