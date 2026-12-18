@@ -721,6 +721,7 @@ def _import_ctx(**extra):
     return {
         "accounts": db.get_accounts(),
         "closed_trades": db.get_closed_trades(),
+        "history": db.get_trade_history(),
         "api_key_set": bool(os.getenv("ANTHROPIC_API_KEY", "").strip()),
         "rows": None, "results": None, "error": None,
         **extra,

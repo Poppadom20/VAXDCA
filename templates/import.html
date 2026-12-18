@@ -113,24 +113,38 @@
 {% endif %}
 
 <div class="g-card mb-4">
-  <div class="sec-title">Closed trades</div>
-  {% if closed_trades %}
+  <div class="sec-title">Trade history</div>
+  {% if history %}
   {% set total = closed_trades|sum(attribute='profit_gbp') %}
-  <div class="mb-2 small text-muted">Realised total:
-    <span class="{{ 'text-success' if total >= 0 else 'text-danger' }} fw-bold">{{ '+' if total >= 0 }}£{{ '{:,.2f}'.format(total) }}</span>
+  <div class="mb-2 small text-muted">
+    {{ history|selectattr('side','equalto','buy')|list|length }} buys ·
+    {{ history|selectattr('side','equalto','sell')|list|length }} sells
+    {% if closed_trades %}· Realised
+    <span class="{{ 'text-success' if total >= 0 else 'text-danger' }} fw-bold">{{ '+' if total >= 0 }}£{{ '{:,.2f}'.format(total) }}</span>{% endif %}
   </div>
   <div class="table-responsive">
     <table class="table table-sm align-middle mb-0">
-      <thead><tr class="text-muted small"><th>Sold</th><th>Symbol</th><th>Shares</th><th>Sell $</th><th>Cost £</th><th>Proceeds £</th><th>Profit</th></tr></thead>
+      <thead><tr class="text-muted small">
+        <th>Date</th><th>Side</th><th>Symbol</th><th>Shares</th><th>Price $</th><th>£</th><th>Level / result</th>
+      </tr></thead>
       <tbody>
-        {% for t in closed_trades %}
+        {% for t in history %}
         <tr>
-          <td>{{ t.sell_date }}</td><td class="fw-bold">{{ t.symbol }}</td>
-          <td>{{ '%.4f'|format(t.shares_sold) }}</td><td>{{ fmt_usd(t.sell_price_usd) }}</td>
-          <td>{{ fmt_gbp(t.cost_gbp) }}</td><td>{{ fmt_gbp(t.proceeds_gbp) }}</td>
-          <td class="{{ 'text-success' if t.profit_gbp >= 0 else 'text-danger' }}">
-            {{ '+' if t.profit_gbp >= 0 }}£{{ '{:,.2f}'.format(t.profit_gbp) }}
-            {% if t.profit_pct is not none %}({{ '%+.1f'|format(t.profit_pct*100) }}%){% endif %}
+          <td>{{ t.date }}</td>
+          <td><span class="badge {{ 'bg-success' if t.side == 'buy' else 'bg-danger' }}">{{ t.side|upper }}</span></td>
+          <td class="fw-bold">{{ t.symbol }}{% if t.side == 'buy' and t.open %} <span class="text-muted small fw-normal">open</span>{% endif %}</td>
+          <td>{{ '%.4f'|format(t.shares) }}</td>
+          <td>{{ fmt_usd(t.price_usd) }}</td>
+          <td>{{ fmt_gbp(t.gbp) }}</td>
+          <td>
+            {% if t.side == 'buy' %}
+              {% if t.level is not none %}<span class="text-muted">{{ (t.level*100)|round|int }}%</span>{% endif %}
+            {% else %}
+              <span class="{{ 'text-success' if t.profit >= 0 else 'text-danger' }}">
+                {{ '+' if t.profit >= 0 }}£{{ '{:,.2f}'.format(t.profit) }}
+                {% if t.profit_pct is not none %}({{ '%+.1f'|format(t.profit_pct*100) }}%){% endif %}
+              </span>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}
@@ -138,7 +152,7 @@
     </table>
   </div>
   {% else %}
-  <small class="text-muted">No closed trades yet.</small>
+  <small class="text-muted">No trades yet.</small>
   {% endif %}
 </div>
 

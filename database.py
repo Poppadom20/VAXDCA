@@ -141,6 +141,19 @@ def init_db():
             notes TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS closed_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            closed_trade_id INTEGER,
+            symbol TEXT NOT NULL,
+            account_id INTEGER NOT NULL DEFAULT 1,
+            entry_level REAL,
+            entry_price_usd REAL,
+            shares_bought REAL,
+            amount_gbp REAL,
+            fx_rate REAL,
+            entry_date TEXT
+        );
+
         CREATE TABLE IF NOT EXISTS closed_trades (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             symbol TEXT NOT NULL,
@@ -391,6 +404,7 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
         rows = conn.execute(
             "SELECT * FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id)
         ).fetchall()
+        archive_rows = []
         if not rows:
             # Entries already removed by hand: log the sale against a cost basis the user supplies
             if cost_override is None:
@@ -407,8 +421,7 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
             cost_gbp = cost_override if cost_override is not None else sum(r["amount_gbp"] for r in rows) * frac
             first_entry = min(r["entry_date"] for r in rows)
             if full_close:
-                conn.execute("DELETE FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id))
-                conn.execute("UPDATE watchlist SET invested=0 WHERE symbol=?", (symbol,))
+                archive_rows = rows
             else:
                 keep = 1.0 - frac
                 for r in rows:
@@ -425,6 +438,16 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
         """, (symbol, account_id, shares_sold, sell_price_usd, proceeds_gbp, cost_gbp,
               profit, profit_pct, fx_rate, sell_date, first_entry, notes))
+        for r in archive_rows:  # keep the buys on record once the position is gone
+            conn.execute("""
+                INSERT INTO closed_entries (closed_trade_id, symbol, account_id, entry_level, entry_price_usd,
+                                            shares_bought, amount_gbp, fx_rate, entry_date)
+                VALUES (?,?,?,?,?,?,?,?,?)
+            """, (cur.lastrowid, symbol, account_id, r["entry_level"], r["entry_price_usd"],
+                  r["shares_bought"], r["amount_gbp"], r["fx_rate"], r["entry_date"]))
+        if archive_rows:
+            conn.execute("DELETE FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id))
+            conn.execute("UPDATE watchlist SET invested=0 WHERE symbol=?", (symbol,))
         acct = conn.execute("SELECT name, total_fund_gbp FROM accounts WHERE id=?", (account_id,)).fetchone()
         fund_before = fund_after = None
         if acct:
@@ -520,7 +543,7 @@ def reset_trade_data() -> dict:
     shutil.copy2(DB_PATH, backup)
     counts = {}
     with get_conn() as conn:
-        for t in ("positions", "closed_trades", "deposits", "interest"):
+        for t in ("positions", "closed_trades", "closed_entries", "deposits", "interest"):
             counts[t] = conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
             conn.execute(f"DELETE FROM {t}")
         conn.execute("UPDATE watchlist SET invested=0")
@@ -550,6 +573,26 @@ def deposit_exists(account_id: int, deposit_date: str, amount_gbp: float) -> boo
     with get_conn() as conn:
         return conn.execute("SELECT 1 FROM deposits WHERE account_id=? AND deposit_date=? AND ABS(amount_gbp-?)<0.005",
                             (account_id, deposit_date, amount_gbp)).fetchone() is not None
+
+
+def get_trade_history():
+    """Every buy (open entries and those archived when a position closed) and every sell, newest first."""
+    with get_conn() as conn:
+        rows = []
+        for r in conn.execute("SELECT * FROM positions").fetchall():
+            rows.append({"date": r["entry_date"], "side": "buy", "symbol": r["symbol"], "account_id": r["account_id"],
+                         "shares": r["shares_bought"], "price_usd": r["entry_price_usd"], "gbp": r["amount_gbp"],
+                         "level": r["entry_level"], "profit": None, "profit_pct": None, "open": True, "ord": 0})
+        for r in conn.execute("SELECT * FROM closed_entries").fetchall():
+            rows.append({"date": r["entry_date"], "side": "buy", "symbol": r["symbol"], "account_id": r["account_id"],
+                         "shares": r["shares_bought"], "price_usd": r["entry_price_usd"], "gbp": r["amount_gbp"],
+                         "level": r["entry_level"], "profit": None, "profit_pct": None, "open": False, "ord": 0})
+        for r in conn.execute("SELECT * FROM closed_trades").fetchall():
+            rows.append({"date": r["sell_date"], "side": "sell", "symbol": r["symbol"], "account_id": r["account_id"],
+                         "shares": r["shares_sold"], "price_usd": r["sell_price_usd"], "gbp": r["proceeds_gbp"],
+                         "level": None, "profit": r["profit_gbp"], "profit_pct": r["profit_pct"], "open": False, "ord": 1})
+    rows.sort(key=lambda x: (x["date"] or "", x["ord"]), reverse=True)
+    return rows
 
 
 def get_closed_trades(limit=200):
