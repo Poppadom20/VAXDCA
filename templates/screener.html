@@ -42,13 +42,23 @@
   </div>
 </div>
 
+<!-- Sector filter: click a sector to hide it from every list; click again to bring it back -->
+<div class="mb-3" id="sector-filter" style="display:none">
+  <div class="d-flex align-items-center gap-2 flex-wrap">
+    <span class="text-muted flex-shrink-0" style="font-size:.68rem;letter-spacing:.12em;font-weight:700">SECTORS</span>
+    <span id="sector-chips" class="d-flex gap-2 flex-wrap"></span>
+    <button type="button" id="sector-reset" class="btn btn-sm btn-outline-secondary py-0" style="font-size:.7rem;display:none">Show all</button>
+    <span id="sector-note" class="text-muted" style="font-size:.7rem"></span>
+  </div>
+</div>
+
 {# ── Ready / Approaching section ─────────────────────────────────────────── #}
 {% if hot_stocks %}
 <div class="mb-4">
   <div class="d-flex align-items-center gap-2 mb-2">
     <i class="bi bi-lightning-charge-fill" style="color:var(--vax-green)"></i>
     <span class="fw-bold glow-green">Ready & Approaching</span>
-    <span class="badge badge-ready ms-1">{{ hot_stocks|length }}</span>
+    <span class="badge badge-ready ms-1" data-count-for="hot-table">{{ hot_stocks|length }}</span>
   </div>
   <div class="card" style="border-color:rgba(0,230,118,.25)!important;box-shadow:0 0 24px rgba(0,230,118,.07)">
     <div class="card-body p-0 table-responsive-mobile">
@@ -63,7 +73,7 @@
         </tr></thead>
         <tbody>
         {% for s in hot_stocks %}
-        <tr data-sym="{{ s.symbol }}">
+        <tr data-sym="{{ s.symbol }}" data-sector="{{ s.sector or '—' }}">
           <td class="fw-bold symbol-hover-trigger"
               onmouseenter="scheduleChart('{{ s.symbol }}','{{ (s.name or '')|replace("'","") }}',event)"
               onmouseleave="cancelOrKeepChart(event)">
@@ -72,8 +82,8 @@
           </td>
           <td class="text-muted small">{{ (s.name or '')[:22] }}</td>
           {% set sec_occ = s.industry and s.industry in occupied_sectors %}
-          <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
-              {% if sec_occ %}title="Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}"{% endif %}>
+          <td class="text-muted small sector-cell" style="cursor:pointer;font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
+              title="{% if sec_occ %}Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}. {% endif %}Click to hide this sector">
             {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
           </td>
           <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
@@ -128,7 +138,7 @@
 <div class="d-flex align-items-center gap-2 mb-2">
   <i class="bi bi-funnel-fill" style="color:var(--neon-cyan)"></i>
   <span class="fw-bold glow-cyan">All Fundamental Passes</span>
-  <span class="badge badge-watching ms-1">{{ stocks|length }}</span>
+  <span class="badge badge-watching ms-1" data-count-for="all-table">{{ stocks|length }}</span>
   {% if hot_stocks %}<small class="text-muted">({{ hot_stocks|length }} ready/approaching shown above)</small>{% endif %}
 </div>
 
@@ -148,7 +158,7 @@
         </thead>
         <tbody>
         {% for s in stocks %}
-        <tr data-sym="{{ s.symbol }}">
+        <tr data-sym="{{ s.symbol }}" data-sector="{{ s.sector or '—' }}">
           <td class="fw-bold symbol-hover-trigger"
               onmouseenter="scheduleChart('{{ s.symbol }}','{{ (s.name or '')|replace("'","") }}',event)"
               onmouseleave="cancelOrKeepChart(event)">
@@ -157,8 +167,8 @@
           </td>
           <td class="text-muted small">{{ (s.name or '')[:25] }}</td>
           {% set sec_occ = s.industry and s.industry in occupied_sectors %}
-          <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
-              {% if sec_occ %}title="Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}"{% endif %}>
+          <td class="text-muted small sector-cell" style="cursor:pointer;font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
+              title="{% if sec_occ %}Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}. {% endif %}Click to hide this sector">
             {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
           </td>
           <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
@@ -234,7 +244,7 @@
   <div class="d-flex align-items-center gap-2 mb-2">
     <i class="bi bi-eye-fill" style="color:#ffc107"></i>
     <span class="fw-bold" style="color:#ffc107">Watch</span>
-    <span class="badge ms-1" style="background:rgba(255,193,7,.15);border:1px solid rgba(255,193,7,.35);color:#ffc107">{{ watch_stocks|length }}</span>
+    <span class="badge ms-1" style="background:rgba(255,193,7,.15);border:1px solid rgba(255,193,7,.35);color:#ffc107" data-count-for="watch-table">{{ watch_stocks|length }}</span>
     <small class="text-muted">QR · CR · D/E pass · PEG &lt; 2.0 · at most 2 growth criteria miss</small>
   </div>
   <div class="card" style="border-color:rgba(255,193,7,.2)!important">
@@ -253,7 +263,7 @@
           </thead>
           <tbody>
           {% for s in watch_stocks %}
-          <tr data-sym="{{ s.symbol }}">
+          <tr data-sym="{{ s.symbol }}" data-sector="{{ s.sector or '—' }}">
             <td class="fw-bold symbol-hover-trigger"
                 onmouseenter="scheduleChart('{{ s.symbol }}','{{ (s.name or '')|replace("'","") }}',event)"
                 onmouseleave="cancelOrKeepChart(event)">
@@ -262,8 +272,8 @@
             </td>
             <td class="text-muted small">{{ (s.name or '')[:25] }}</td>
             {% set sec_occ = s.industry and s.industry in occupied_sectors %}
-            <td class="text-muted small" style="font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
-                {% if sec_occ %}title="Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}"{% endif %}>
+            <td class="text-muted small sector-cell" style="cursor:pointer;font-size:0.7rem;{{ 'color:rgba(255,68,100,.7)!important' if sec_occ else '' }}"
+                title="{% if sec_occ %}Industry occupied by {{ occupied_sectors[s.industry]|join(', ') }}. {% endif %}Click to hide this sector">
               {{ (s.sector or '—')[:18] }}{% if sec_occ %} ⛔{% endif %}
             </td>
             <td class="live-price fw-bold" data-sym="{{ s.symbol }}"><span class="text-muted" style="font-size:.7rem">…</span></td>
@@ -781,6 +791,52 @@
   const style = document.createElement('style');
   style.textContent = '@keyframes spin { to { transform: rotate(360deg); } }';
   document.head.appendChild(style);
+})();
+</script>
+<style>
+.sector-chip { cursor:pointer; user-select:none; font-size:.72rem; padding:3px 11px; border-radius:20px;
+  border:1px solid rgba(0,212,255,.4); background:rgba(0,212,255,.08); color:#7fe3ff; transition:all .15s; }
+.sector-chip:hover { background:rgba(0,212,255,.18); }
+.sector-chip .n { opacity:.65; margin-left:5px; }
+.sector-chip.off { border-color:rgba(255,255,255,.15); background:transparent; color:rgba(255,255,255,.35); text-decoration:line-through; }
+</style>
+<script>
+(function () {
+  const KEY = 'screenerHiddenSectors';
+  let hidden = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'));
+  const rows = [...document.querySelectorAll('tr[data-sector]')];
+  if (!rows.length) return;
+  // count each sector once per stock (a stock can be in the Watch and passes lists at most once each)
+  const counts = {};
+  rows.forEach(r => counts[r.dataset.sector] = (counts[r.dataset.sector] || 0) + 1);
+  const chipsEl = document.getElementById('sector-chips');
+  Object.keys(counts).sort((a, b) => counts[b] - counts[a]).forEach(sec => {
+    const c = document.createElement('span');
+    c.className = 'sector-chip'; c.dataset.sector = sec;
+    c.innerHTML = `${sec}<span class="n">${counts[sec]}</span>`;
+    c.addEventListener('click', () => toggle(sec));
+    chipsEl.appendChild(c);
+  });
+  document.getElementById('sector-filter').style.display = '';
+  document.getElementById('sector-reset').addEventListener('click', () => { hidden.clear(); apply(); });
+  document.querySelectorAll('.sector-cell').forEach(td => td.addEventListener('click', e => {
+    e.stopPropagation(); toggle(td.closest('tr').dataset.sector);
+  }));
+  function toggle(sec) { hidden.has(sec) ? hidden.delete(sec) : hidden.add(sec); apply(); }
+  function apply() {
+    localStorage.setItem(KEY, JSON.stringify([...hidden]));
+    rows.forEach(r => r.style.display = hidden.has(r.dataset.sector) ? 'none' : '');
+    chipsEl.querySelectorAll('.sector-chip').forEach(c => c.classList.toggle('off', hidden.has(c.dataset.sector)));
+    document.querySelectorAll('[data-count-for]').forEach(b => {
+      const t = document.getElementById(b.dataset.countFor);
+      if (t) b.textContent = [...t.querySelectorAll('tbody tr[data-sector]')].filter(r => r.style.display !== 'none').length;
+    });
+    const nHidden = rows.filter(r => r.style.display === 'none').length;
+    document.getElementById('sector-reset').style.display = hidden.size ? '' : 'none';
+    document.getElementById('sector-note').textContent = hidden.size
+      ? `${nHidden} stock${nHidden === 1 ? '' : 's'} hidden · ${[...hidden].join(', ')} filtered out` : 'Click a sector to hide it';
+  }
+  apply();
 })();
 </script>
 {% endblock %}
