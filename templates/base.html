@@ -75,6 +75,79 @@
   </button>
 </nav>
 
+{% block portfolio_strip %}
+<style>
+.pf-strip { background: rgba(255,255,255,.02); border-bottom: 1px solid rgba(255,255,255,.07);
+  padding: .35rem 1.5rem; overflow-x: auto; white-space: nowrap; }
+.pf-strip .pf-row { display: flex; align-items: center; gap: 1.4rem; min-width: max-content; }
+.pf-strip .pf-i { display: flex; align-items: baseline; gap: .4rem; font-size: .78rem; }
+.pf-strip .pf-k { font-size: .58rem; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.38); }
+.pf-strip .pf-v { font-weight: 700; color: rgba(255,255,255,.85); }
+.pf-strip .pf-main .pf-v { font-size: 1rem; color: #a78bfa; text-shadow: 0 0 12px rgba(167,139,250,.4); }
+.pf-strip .pf-sep { width: 1px; height: 18px; background: rgba(255,255,255,.1); }
+</style>
+<div class="pf-strip" id="pf-strip">
+  <div class="pf-row">
+    <div class="pf-i pf-main"><span class="pf-k">Portfolio</span><span class="pf-v" id="ps-value">—</span><span id="ps-return" style="font-size:.7rem"></span></div>
+    <span class="pf-sep"></span>
+    <div class="pf-i"><span class="pf-k">Deposited</span><span class="pf-v" id="ps-deposited">—</span></div>
+    <div class="pf-i"><span class="pf-k">Cash</span><span class="pf-v" id="ps-cash">—</span></div>
+    <div class="pf-i"><span class="pf-k">Invested</span><span class="pf-v" id="ps-invested">—</span></div>
+    <span class="pf-sep"></span>
+    <div class="pf-i"><span class="pf-k">Realised</span><span class="pf-v" id="ps-realised">—</span></div>
+    <div class="pf-i"><span class="pf-k">Unrealised</span><span class="pf-v" id="ps-unrealised">—</span></div>
+    <div class="pf-i"><span class="pf-k">Interest</span><span class="pf-v" id="ps-interest">—</span></div>
+    <span class="pf-sep"></span>
+    <div class="pf-i"><span class="pf-k">Positions</span><span class="pf-v" id="ps-positions">—</span></div>
+    <div class="pf-i"><span class="pf-k">Signals</span><span class="pf-v" id="ps-signals" style="color:#ffc107">—</span></div>
+    <div class="pf-i"><span class="pf-k">Trades</span><span class="pf-v" id="ps-trades">—</span></div>
+  </div>
+</div>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const fmt = v => `${v < 0 ? '-' : ''}£${Math.abs(v).toLocaleString('en-GB', {maximumFractionDigits: 0})}`;
+  const sgn = v => (v >= 0 ? '+' : '') + fmt(v);
+  const col = v => v >= 0 ? '#00ff88' : '#ff4466';
+  const set = (id, t, c) => { const e = $(id); if (e) { e.textContent = t; if (c) e.style.color = c; } };
+  function render(p, prices) {
+    let value = 0, cost = 0;
+    p.holdings.forEach(h => {
+      const px = prices[h.symbol] && prices[h.symbol].price;
+      value += px && p.fx ? h.shares * px / p.fx : h.cost_gbp;
+      cost += h.cost_gbp;
+    });
+    const cash = p.deposited + p.realised + p.interest - cost;
+    const total = cash + value, ret = total - p.deposited;
+    set('ps-value', fmt(total));
+    set('ps-return', `${sgn(ret)} (${p.deposited > 0 ? (ret / p.deposited * 100).toFixed(2) : '0.00'}%)`, col(ret));
+    set('ps-deposited', fmt(p.deposited)); set('ps-cash', fmt(cash)); set('ps-invested', fmt(value));
+    set('ps-realised', sgn(p.realised), col(p.realised));
+    set('ps-unrealised', sgn(value - cost), col(value - cost));
+    set('ps-interest', '+£' + p.interest.toLocaleString('en-GB', {minimumFractionDigits: 2, maximumFractionDigits: 2}), '#00ff88');
+    set('ps-positions', `${p.holdings.length}/${p.slots}`);
+    set('ps-signals', p.signals);
+    set('ps-trades', `${p.holdings.length} open · ${p.num_closed} closed${p.num_closed ? ' (' + p.num_wins + ' won)' : ''}`);
+  }
+  async function update() {
+    try {
+      const p = await (await fetch('/api/portfolio')).json();
+      let prices = {};
+      try { prices = JSON.parse(sessionStorage.getItem('pf-prices') || '{}'); } catch (e) {}
+      render(p, prices);                       // show straight away (cached prices, else cost)
+      const syms = p.holdings.map(h => h.symbol);
+      if (syms.length) {
+        prices = await (await fetch('/api/prices?symbols=' + syms.join(','))).json();
+        sessionStorage.setItem('pf-prices', JSON.stringify(prices));
+        render(p, prices);                     // then refine with live prices
+      }
+    } catch (e) { /* strip is best-effort */ }
+  }
+  update(); setInterval(update, 30000);
+})();
+</script>
+{% endblock %}
+
 <div class="container-fluid px-4 py-3">
   {% block content %}{% endblock %}
 </div>

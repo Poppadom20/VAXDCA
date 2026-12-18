@@ -1121,6 +1121,35 @@ async def api_chart(symbol: str, period: str = Query(default="1y")):
         return JSONResponse({"ohlcv": [], "lines": [], "symbol": sym})
 
 
+@app.get("/api/portfolio")
+async def api_portfolio():
+    """Figures for the compact portfolio strip shown on every page (prices are applied client-side)."""
+    accounts = db.get_accounts()
+    holdings = []
+    held = set()
+    for acc in accounts:
+        for sym in db.get_invested_symbols(account_id=acc["id"]):
+            held.add(sym)
+            summ = analysis.compute_position_summary(db.get_positions(sym, account_id=acc["id"]))
+            holdings.append({"symbol": sym, "shares": summ.get("total_shares", 0) or 0,
+                             "cost_gbp": summ.get("total_gbp_invested", 0) or 0})
+    closed = db.get_closed_trades(limit=100000)
+    with_dep = [a for a in accounts if db.get_deposits(a["id"])]
+    signals = [w for w in db.get_watchlist()
+               if w.get("signal_status") in ("ready", "approaching", "entry_zone") and w["symbol"] not in held]
+    return JSONResponse({
+        "deposited": sum(d["amount_gbp"] for a in with_dep for d in db.get_deposits(a["id"])),
+        "interest": sum(i["amount_gbp"] for a in with_dep for i in db.get_interest(a["id"])),
+        "realised": sum(t["profit_gbp"] for t in closed),
+        "num_closed": len(closed),
+        "num_wins": sum(1 for t in closed if t["profit_gbp"] > 0),
+        "slots": sum(a["num_positions"] for a in (with_dep or accounts)),
+        "signals": len(signals),
+        "fx": fetcher.get_gbp_usd(),
+        "holdings": holdings,
+    })
+
+
 @app.get("/api/prices")
 async def api_prices(symbols: str = Query(...)):
     """Return current price + day change for a comma-separated list of symbols."""
