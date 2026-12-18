@@ -1150,27 +1150,46 @@ async def api_portfolio():
     })
 
 
-@app.get("/api/prices")
-async def api_prices(symbols: str = Query(...)):
-    """Return current price + day change for a comma-separated list of symbols."""
+_price_cache: dict = {}  # symbol -> (fetched_at, data)
+_PRICE_TTL = 30
+
+
+def _fetch_price(sym: str) -> dict:
+    import time
     import yfinance as yf
-    result = {}
-    for sym in [s.strip().upper() for s in symbols.split(",") if s.strip()]:
-        try:
-            fi = yf.Ticker(sym).fast_info
-            price = fi.last_price
-            prev  = fi.previous_close
-            change_pct = ((price - prev) / prev * 100) if prev and price else None
-            result[sym] = {
-                "price":      round(float(price), 2) if price else None,
-                "prev_close": round(float(prev),  2) if prev  else None,
-                "change_pct": round(change_pct,   2) if change_pct is not None else None,
-                "day_high":   round(float(fi.day_high), 2) if fi.day_high else None,
-                "day_low":    round(float(fi.day_low),  2) if fi.day_low  else None,
-            }
-        except Exception as e:
-            result[sym] = {"price": None, "error": str(e)}
-    return JSONResponse(result)
+    hit = _price_cache.get(sym)
+    if hit and time.time() - hit[0] < _PRICE_TTL:
+        return hit[1]
+    try:
+        fi = yf.Ticker(sym).fast_info
+        price = fi.last_price
+        prev = fi.previous_close
+        change_pct = ((price - prev) / prev * 100) if prev and price else None
+        data = {
+            "price":      round(float(price), 2) if price else None,
+            "prev_close": round(float(prev),  2) if prev  else None,
+            "change_pct": round(change_pct,   2) if change_pct is not None else None,
+            "day_high":   round(float(fi.day_high), 2) if fi.day_high else None,
+            "day_low":    round(float(fi.day_low),  2) if fi.day_low  else None,
+        }
+        _price_cache[sym] = (time.time(), data)
+        return data
+    except Exception as e:
+        return {"price": None, "error": str(e)}
+
+
+@app.get("/api/prices")
+def api_prices(symbols: str = Query(...)):
+    """Current price + day change for comma-separated symbols.
+
+    A plain `def` so FastAPI runs it in a worker thread: the slow yfinance calls
+    no longer freeze every other page load. Symbols are fetched in parallel and
+    cached for 30s so the dashboard and the portfolio strip share the lookups.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(syms)))) as ex:
+        return JSONResponse(dict(zip(syms, ex.map(_fetch_price, syms))))
 
 
 @app.get("/api/stock/{symbol}")
