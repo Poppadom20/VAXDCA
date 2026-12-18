@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Performance — VAX DCA{% endblock %}
+{% block portfolio_strip %}{% endblock %}
+{% block content %}
+<style>
+.ptile { --c:148,163,184; border-radius:14px; padding:.8rem 1rem; height:100%;
+  border:1px solid rgba(var(--c),.4); background:linear-gradient(145deg,rgba(var(--c),.16),rgba(var(--c),.04) 60%);
+  box-shadow:0 0 22px rgba(var(--c),.12), inset 0 1px 0 rgba(255,255,255,.08);
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
+.ptile .k { font-size:.62rem; letter-spacing:.09em; text-transform:uppercase; color:rgb(var(--c)); font-weight:700; }
+.ptile .v { font-size:1.5rem; font-weight:700; line-height:1.25; }
+.ptile .s { font-size:.72rem; color:rgba(255,255,255,.55); }
+.ptile.hero { --c:167,139,250; padding:1rem 1.2rem; }
+.ptile.hero .v { font-size:2.1rem; }
+.ptile.pr { --c:74,222,128; }
+.perf-tabs .btn { border-radius:20px; font-size:.8rem; }
+.perf-tabs .btn.active { background:rgba(74,222,128,.15); border-color:rgba(74,222,128,.55); color:#4ade80; }
+.perf-table th { font-size:.62rem; letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,.45); text-align:right; white-space:nowrap; }
+.perf-table td { text-align:right; white-space:nowrap; }
+.perf-table th:first-child, .perf-table td:first-child { text-align:left; }
+.perf-table tr.cur td { background:rgba(74,222,128,.06); }
+.up { color:#00ff88; } .down { color:#ff4466; }
+</style>
+
+{% macro money(v, sign=True) -%}
+{%- if v is none -%}—{%- else -%}{{ '+' if (sign and v > 0.004) else ('−' if v < -0.004 else '') }}£{{ "{:,.0f}".format(v|abs) }}{%- endif -%}
+{%- endmacro %}
+{% macro cls(v) -%}{{ 'up' if v > 0.004 else ('down' if v < -0.004 else '') }}{%- endmacro %}
+{% macro pct(v) -%}{%- if v is none -%}—{%- else -%}{{ '+' if v > 0 else ('−' if v < 0 else '') }}{{ "%.2f"|format(v|abs) }}%{%- endif -%}{%- endmacro %}
+
+<div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+  <div>
+    <h5 class="mb-0 fw-bold">Performance</h5>
+    {% if perf.anchor %}
+    <small class="text-muted">Day 1 = first deposit, {{ perf.anchor.strftime('%-d %b %Y') }} · day {{ perf.days_running }} of tracking · weeks, months, quarters and years all count from that date</small>
+    {% endif %}
+  </div>
+  {% if perf.anchor %}<a href="/performance?refresh=1" class="btn btn-sm btn-outline-secondary ms-auto">Recalculate</a>{% endif %}
+</div>
+
+{% if not perf.anchor %}
+<div class="alert alert-secondary">No deposits recorded yet. Add them on the Accounts page (or import a deposit screenshot) and performance will start from the first one.</div>
+{% else %}
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-4 col-md-12">
+    <div class="ptile hero">
+      <div class="k">Since first deposit</div>
+      <div class="v {{ cls(perf.now.profit) }}" style="color:{{ '#a78bfa' }}">{{ money(perf.now.profit) }}</div>
+      <div class="s {{ cls(perf.now.profit) }}">{{ pct(perf.total_pct) }} on £{{ "{:,.0f}".format(perf.now.dep) }} deposited</div>
+      <div class="s mt-1">Portfolio £{{ "{:,.0f}".format(perf.now.portfolio) }} · realised {{ money(perf.now.real) }} · unrealised {{ money(perf.now.unreal) }} · interest {{ money(perf.now.int) }}</div>
+    </div>
+  </div>
+  <div class="col-lg-8 col-md-12">
+    <div class="row row-cols-2 row-cols-md-5 g-3 h-100">
+      {% for key, label in [('day','Today'),('week','This week'),('month','This month'),('quarter','This quarter'),('year','This year')] %}
+      {% set r = perf.tables[key][0] %}
+      <div class="col"><div class="ptile pr">
+        <div class="k">{{ label }}</div>
+        <div class="v {{ cls(r.pnl) }}">{{ money(r.pnl) }}</div>
+        <div class="s {{ cls(r.pnl) }}">{{ pct(r.pct) }}</div>
+        {% if key != 'day' %}<div class="s">from {{ r.start.strftime('%-d %b') }}</div>{% endif %}
+      </div></div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="g-card mb-3">
+  <div class="sec-title">Portfolio value vs money deposited</div>
+  <div style="height:230px"><canvas id="perfChart"></canvas></div>
+</div>
+
+<div class="perf-tabs d-flex gap-2 mb-2">
+  {% for key, label in [('day','Daily'),('week','Weekly'),('month','Monthly'),('quarter','Quarterly'),('year','Annual')] %}
+  <button type="button" class="btn btn-sm btn-outline-secondary {{ 'active' if key == 'week' }}" data-tab="{{ key }}">{{ label }}</button>
+  {% endfor %}
+</div>
+
+{% for key, label in [('day','Day'),('week','Week'),('month','Month'),('quarter','Quarter'),('year','Year')] %}
+<div class="g-card perf-pane" data-pane="{{ key }}" style="{{ '' if key == 'week' else 'display:none' }};overflow-x:auto">
+  <table class="table table-sm align-middle mb-0 perf-table" style="--bs-table-bg:transparent;--bs-table-color:#e8eaf0">
+    <thead><tr><th>{{ label }}</th><th>Start value</th><th>Deposited</th><th>End value</th><th>Realised</th><th>Unrealised</th><th>Interest</th><th>P&amp;L</th><th>Return</th></tr></thead>
+    <tbody>
+    {% for r in perf.tables[key] %}
+      <tr class="{{ 'cur' if r.current }}">
+        <td>
+          {% if key == 'day' %}{{ r.start.strftime('%a %-d %b') }}
+          {% else %}{{ label }} {{ loop.revindex }} · {{ r.start.strftime('%-d %b') }} – {{ r.end.strftime('%-d %b %Y') if key in ('quarter','year') else r.end.strftime('%-d %b') }}{% endif %}
+          {% if r.current %}<span class="badge" style="background:rgba(74,222,128,.18);color:#4ade80;font-weight:600">in progress</span>{% endif %}
+        </td>
+        <td>£{{ "{:,.0f}".format(r.start_value) }}</td>
+        <td>{{ ('£' ~ "{:,.0f}".format(r.deposits)) if r.deposits > 0.004 else '—' }}</td>
+        <td>£{{ "{:,.0f}".format(r.end_value) }}</td>
+        <td class="{{ cls(r.realised) }}">{{ money(r.realised) if (r.realised|abs) > 0.004 else '£0' }}</td>
+        <td class="{{ cls(r.unrealised) }}">{{ money(r.unrealised) }}</td>
+        <td class="{{ cls(r.interest) }}">{{ money(r.interest) }}</td>
+        <td class="{{ cls(r.pnl) }} fw-bold">{{ money(r.pnl) }}</td>
+        <td class="{{ cls(r.pnl) }}">{{ pct(r.pct) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if key == 'week' %}<div class="small text-muted mt-2">Weeks run 7 days from your first deposit. Months use the same date each month (shortened in short months); quarters are 3 months; years are 12. Deposits are shown separately and are never counted as profit.</div>{% endif %}
+</div>
+{% endfor %}
+
+<div class="small text-muted mt-3">Past values are rebuilt from your trade log and each day's closing price and GBP/USD rate (the app doesn't save daily snapshots), so they will differ a little from Trading 212's own end-of-day figures. Calculated {{ perf.built_at }}; refreshed every 10 minutes.</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if perf.anchor %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('[data-pane]').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? '' : 'none');
+}));
+new Chart(document.getElementById('perfChart'), {
+  type: 'line',
+  data: { labels: {{ perf.chart.labels|tojson }}, datasets: [
+    { label: 'Portfolio value', data: {{ perf.chart.value|tojson }}, borderColor: '#a78bfa', backgroundColor: 'rgba(167,139,250,.18)', fill: true, tension: .25, pointRadius: 0, borderWidth: 2.5 },
+    { label: 'Deposited', data: {{ perf.chart.deposited|tojson }}, borderColor: '#38bdf8', borderDash: [5,4], pointRadius: 0, borderWidth: 2, stepped: true }
+  ]},
+  options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { labels: { color: '#aab3c2' } },
+               tooltip: { callbacks: { label: c => `${c.dataset.label}: £${Math.round(c.parsed.y).toLocaleString('en-GB')}` } } },
+    scales: { x: { ticks: { color: '#7d879a', maxTicksLimit: 8 }, grid: { color: 'rgba(255,255,255,.04)' } },
+              y: { ticks: { color: '#7d879a', callback: v => '£' + v.toLocaleString('en-GB') }, grid: { color: 'rgba(255,255,255,.05)' } } } }
+});
+</script>
+{% endif %}
+{% endblock %}

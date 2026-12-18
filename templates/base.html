@@ -33,6 +33,7 @@
       <a class="nav-link {% if request.url.path == '/' %}active{% endif %}" href="/">Dashboard</a>
       <a class="nav-link {% if '/screener' in request.url.path %}active{% endif %}" href="/screener">Screener</a>
       <a class="nav-link {% if '/watchlist' in request.url.path %}active{% endif %}" href="/watchlist">Watchlist</a>
+      <a class="nav-link {% if '/performance' in request.url.path %}active{% endif %}" href="/performance">Performance</a>
       <a class="nav-link {% if '/accounts' in request.url.path %}active{% endif %}" href="/accounts">Accounts</a>
       <a class="nav-link {% if '/import' in request.url.path %}active{% endif %}" href="/import">Import Trades</a>
     </div>

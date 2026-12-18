@@ -1130,6 +1130,12 @@ async def api_chart(symbol: str, period: str = Query(default="1y")):
         return JSONResponse({"ohlcv": [], "lines": [], "symbol": sym})
 
 
+@app.get("/performance", response_class=HTMLResponse)
+def performance_page(request: Request, refresh: int = 0):
+    import performance
+    return templates.TemplateResponse(request, "performance.html", {"perf": performance.build(force=bool(refresh))})
+
+
 @app.get("/api/portfolio")
 async def api_portfolio():
     """Figures for the compact portfolio strip shown on every page (prices are applied client-side)."""
