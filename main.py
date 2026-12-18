@@ -593,6 +593,8 @@ async def accounts_page(request: Request):
         a["deposits_total"] = sum(d["amount_gbp"] for d in a["deposits"])
         a["interest"] = db.get_interest(a["id"])
         a["interest_total"] = sum(i["amount_gbp"] for i in a["interest"])
+        a["realised_total"] = sum(t["profit_gbp"] for t in db.get_closed_trades(limit=100000)
+                                  if t["account_id"] == a["id"])
     return templates.TemplateResponse(request, "accounts.html", {
         "accounts": accounts,
         "fx_rate": fetcher.get_gbp_usd(),

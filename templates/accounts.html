@@ -23,16 +23,24 @@
     <div class="card-body">
       <div class="row g-3 mb-3">
         <div class="col-6">
-          <div class="text-muted small">{{ 'Total deposited' if acc.deposits else 'Total Fund' }}</div>
-          <div class="fw-bold glow-{{ color }}" style="font-size:1.4rem">
-            £{{ "{:,.2f}".format(acc.deposits_total if acc.deposits else acc.total_fund_gbp) }}
-          </div>
+          <div class="text-muted small">{{ 'Fund (incl. interest)' if acc.deposits else 'Total Fund' }}</div>
+          <div class="fw-bold glow-{{ color }}" style="font-size:1.4rem">£{{ "{:,.2f}".format(acc.total_fund_gbp) }}</div>
         </div>
         <div class="col-6">
           <div class="text-muted small">Slots</div>
           <div class="fw-bold" style="font-size:1.1rem">{{ acc.num_positions }}</div>
           <div class="text-muted" style="font-size:.65rem">£{{ "{:,.0f}".format(acc.total_fund_gbp / acc.num_positions) }} per position</div>
         </div>
+        {% if acc.deposits %}
+        <div class="col-12">
+          <table class="table table-sm mb-0" style="color:rgba(255,255,255,.7);font-size:.8rem">
+            <tr><td style="border:0" class="text-muted">Deposited</td><td style="border:0" class="text-end">£{{ "{:,.2f}".format(acc.deposits_total) }}</td></tr>
+            <tr><td style="border:0" class="text-muted">Realised profit</td><td style="border:0" class="text-end {{ 'text-success' if acc.realised_total >= 0 else 'text-danger' }}">{{ '+' if acc.realised_total >= 0 }}£{{ "{:,.2f}".format(acc.realised_total) }}</td></tr>
+            <tr><td style="border:0" class="text-muted">Interest on cash</td><td style="border:0" class="text-end text-success">+£{{ "{:,.2f}".format(acc.interest_total) }}</td></tr>
+            <tr><td class="fw-bold" style="border-top:1px solid rgba(255,255,255,.15)">Fund</td><td class="text-end fw-bold" style="border-top:1px solid rgba(255,255,255,.15)">£{{ "{:,.2f}".format(acc.total_fund_gbp) }}</td></tr>
+          </table>
+        </div>
+        {% endif %}
       </div>
       {% if acc.notes %}
       <div class="text-muted small mb-3">{{ acc.notes }}</div>
