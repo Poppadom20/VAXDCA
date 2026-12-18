@@ -124,6 +124,22 @@ def init_db():
             key TEXT PRIMARY KEY,
             value TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS closed_trades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            symbol TEXT NOT NULL,
+            account_id INTEGER NOT NULL DEFAULT 1,
+            shares_sold REAL NOT NULL,
+            sell_price_usd REAL NOT NULL,
+            proceeds_gbp REAL NOT NULL,
+            cost_gbp REAL NOT NULL,
+            profit_gbp REAL NOT NULL,
+            profit_pct REAL,
+            fx_rate REAL,
+            sell_date TEXT NOT NULL,
+            first_entry_date TEXT,
+            notes TEXT
+        );
         """)
         conn.commit()
 
@@ -342,6 +358,77 @@ def delete_position(position_id: int, symbol: str = None):
         else:
             conn.execute("DELETE FROM positions WHERE id=?", (position_id,))
         conn.commit()
+
+
+def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd: float,
+                proceeds_gbp: float, fx_rate: float, sell_date: str, notes: str = ""):
+    """Close (fully or partly) a position and log the realised result.
+
+    Cost basis is taken pro-rata from the open entries. A sale of >= 99.5% of
+    the shares removes every entry; a smaller sale shrinks each entry
+    proportionally so the average entry price is unchanged.
+    Returns the closed_trades row as a dict.
+    """
+    symbol = symbol.upper()
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id)
+        ).fetchall()
+        if not rows:
+            raise ValueError(f"No open {symbol} position in account {account_id}")
+        total_shares = sum(r["shares_bought"] for r in rows)
+        frac = min(1.0, shares_sold / total_shares) if total_shares else 1.0
+        full_close = frac >= 0.995
+        if full_close:
+            frac = 1.0
+        cost_gbp = sum(r["amount_gbp"] for r in rows) * frac
+        first_entry = min(r["entry_date"] for r in rows)
+        if full_close:
+            conn.execute("DELETE FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id))
+            conn.execute("UPDATE watchlist SET invested=0 WHERE symbol=?", (symbol,))
+        else:
+            keep = 1.0 - frac
+            for r in rows:
+                conn.execute(
+                    "UPDATE positions SET shares_bought=?, amount_gbp=?, amount_usd=? WHERE id=?",
+                    (r["shares_bought"] * keep, r["amount_gbp"] * keep, r["amount_usd"] * keep, r["id"]),
+                )
+        profit = proceeds_gbp - cost_gbp
+        profit_pct = profit / cost_gbp if cost_gbp else None
+        cur = conn.execute("""
+            INSERT INTO closed_trades
+            (symbol, account_id, shares_sold, sell_price_usd, proceeds_gbp, cost_gbp,
+             profit_gbp, profit_pct, fx_rate, sell_date, first_entry_date, notes)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (symbol, account_id, shares_sold, sell_price_usd, proceeds_gbp, cost_gbp,
+              profit, profit_pct, fx_rate, sell_date, first_entry, notes))
+        conn.commit()
+        return dict(conn.execute("SELECT * FROM closed_trades WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+def get_closed_trades(limit=200):
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM closed_trades ORDER BY sell_date DESC, id DESC LIMIT ?", (limit,)
+        ).fetchall()]
+
+
+def closed_trade_exists(symbol: str, account_id: int, sell_date: str, shares_sold: float) -> bool:
+    with get_conn() as conn:
+        r = conn.execute(
+            "SELECT 1 FROM closed_trades WHERE symbol=? AND account_id=? AND sell_date=? "
+            "AND ABS(shares_sold-?) < 0.01", (symbol.upper(), account_id, sell_date, shares_sold)
+        ).fetchone()
+        return r is not None
+
+
+def position_exists(symbol: str, account_id: int, entry_date: str, shares: float) -> bool:
+    with get_conn() as conn:
+        r = conn.execute(
+            "SELECT 1 FROM positions WHERE symbol=? AND account_id=? AND entry_date=? "
+            "AND ABS(shares_bought-?) < 0.01", (symbol.upper(), account_id, entry_date, shares)
+        ).fetchone()
+        return r is not None
 
 
 def get_invested_symbols(account_id=None):

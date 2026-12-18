@@ -14,7 +14,7 @@ os.chdir(APP_DIR)
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from fastapi import FastAPI, Request, Form, HTTPException, Query
+from fastapi import FastAPI, Request, Form, HTTPException, Query, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -24,6 +24,7 @@ import database as db
 import fetcher
 import analysis
 import scheduler
+import trade_import
 from config import CALCULATORS
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -628,6 +629,71 @@ async def edit_position_entry(
         mrh_used=mrh_used,
     )
     return RedirectResponse(url=f"/position/{symbol}?account={account_id}", status_code=303)
+
+
+# ---------------------------------------------------------------------------
+# Trade import from Trading 212 screenshots
+# ---------------------------------------------------------------------------
+
+def _import_ctx(**extra):
+    return {
+        "accounts": db.get_accounts(),
+        "closed_trades": db.get_closed_trades(),
+        "api_key_set": bool(os.getenv("ANTHROPIC_API_KEY", "").strip()),
+        "rows": None, "results": None, "error": None,
+        **extra,
+    }
+
+
+@app.get("/import", response_class=HTMLResponse)
+async def import_page(request: Request):
+    return templates.TemplateResponse(request, "import.html", _import_ctx())
+
+
+@app.post("/import/parse", response_class=HTMLResponse)
+async def import_parse(request: Request, screenshots: list[UploadFile] = File(...)):
+    images = [(f.filename, await f.read()) for f in screenshots if f.filename]
+    try:
+        if not images:
+            raise trade_import.ImportError_("Choose at least one screenshot.")
+        rows = trade_import.build_rows(trade_import.extract_trades(images))
+        if not rows:
+            raise trade_import.ImportError_("No filled buy or sell trades found in those screenshots.")
+    except trade_import.ImportError_ as e:
+        return templates.TemplateResponse(request, "import.html", _import_ctx(error=str(e)))
+    return templates.TemplateResponse(request, "import.html", _import_ctx(rows=rows))
+
+
+@app.post("/import/apply", response_class=HTMLResponse)
+async def import_apply(
+    request: Request,
+    include: list[int] = Form(default=[]),
+    side: list[str] = Form(...),
+    symbol: list[str] = Form(...),
+    account_id: list[int] = Form(...),
+    shares: list[float] = Form(...),
+    price_usd: list[float] = Form(...),
+    amount_gbp: list[float] = Form(...),
+    fx_rate: list[float] = Form(...),
+    date: list[str] = Form(...),
+    entry_level: list[str] = Form(...),
+):
+    results = []
+    # Apply in date order, buys before sells on the same day, so a sell never precedes its buy
+    order = sorted(include, key=lambda i: (date[i], side[i] == "sell"))
+    for i in order:
+        row = {
+            "side": side[i], "symbol": symbol[i], "account_id": account_id[i],
+            "shares": shares[i], "price_usd": price_usd[i], "amount_gbp": amount_gbp[i],
+            "fx_rate": fx_rate[i], "date": date[i],
+            "entry_level": (float(entry_level[i]) if entry_level[i] else None),
+        }
+        try:
+            results.append({"ok": True, "text": trade_import.apply_row(row)})
+        except Exception as e:
+            logger.exception("Trade import failed for %s", symbol[i])
+            results.append({"ok": False, "text": f"{symbol[i]} {side[i]}: {e}"})
+    return templates.TemplateResponse(request, "import.html", _import_ctx(results=results))
 
 
 # ---------------------------------------------------------------------------

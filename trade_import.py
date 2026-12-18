@@ -1,0 +1,187 @@
+"""Read Trading 212 history / order screenshots and turn them into trade rows.
+
+Extraction uses Claude vision via the Anthropic Messages API (plain `requests`,
+no extra dependency). Needs ANTHROPIC_API_KEY in the environment / .env.
+Nothing is written to the database here — the caller shows a preview first.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import re
+
+import requests
+
+import database as db
+import fetcher
+
+logger = logging.getLogger(__name__)
+
+API_URL = "https://api.anthropic.com/v1/messages"
+MODEL = os.getenv("TRADE_IMPORT_MODEL", "claude-sonnet-5-5")
+
+PROMPT = """These are screenshots from the Trading 212 web app (History list and/or a single order's detail panel).
+Extract every FILLED share trade you can see. Ignore interest, deposits/transfers, dividends and anything Cancelled.
+
+Return ONLY a JSON array, no prose. One object per trade:
+{
+  "side": "buy" | "sell",
+  "ticker": US ticker symbol (e.g. "RDDT" for Reddit, "NVDA" for Nvidia, "FSLR" for First Solar),
+  "company": name as shown,
+  "shares": number of shares (full precision as shown),
+  "price_usd": fill price per share in USD if shown, else null,
+  "amount_gbp": GBP total. For a buy use the positive amount spent; for a sell the amount received,
+  "fx_rate": USD per £1 if shown (e.g. "£1 = $1.27710986" -> 1.27710986), else null,
+  "date": "YYYY-MM-DD" (the fill/transaction date),
+  "result_gbp": the green/red "Result" figure on a sell if shown, else null,
+  "account": account label from the top-left (e.g. "SIPP") if visible, else null
+}
+A history list row shows only the company, GBP amount and share count; leave price_usd and fx_rate null there.
+If the same trade appears in both a list row and a detail panel, return it once, using the detail panel's values.
+"""
+
+
+class ImportError_(Exception):
+    pass
+
+
+def _media_type(filename: str, data: bytes) -> str:
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"GIF8":
+        return "image/gif"
+    raise ImportError_(f"{filename or 'file'} isn't a PNG, JPEG, WEBP or GIF image")
+
+
+def extract_trades(images: list[tuple[str, bytes]]) -> list[dict]:
+    """images: [(filename, bytes)] -> raw trade dicts from the model."""
+    key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not key:
+        raise ImportError_("ANTHROPIC_API_KEY is not set on the server, so screenshots can't be read yet.")
+    content = []
+    for name, data in images:
+        content.append({"type": "image", "source": {
+            "type": "base64", "media_type": _media_type(name, data),
+            "data": base64.b64encode(data).decode(),
+        }})
+    content.append({"type": "text", "text": PROMPT})
+    try:
+        r = requests.post(
+            API_URL,
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={"model": MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": content}]},
+            timeout=120,
+        )
+    except requests.RequestException as e:
+        raise ImportError_(f"Couldn't reach the Anthropic API: {e}")
+    if r.status_code != 200:
+        raise ImportError_(f"Anthropic API error {r.status_code}: {r.text[:200]}")
+    text = "".join(b.get("text", "") for b in r.json().get("content", []))
+    m = re.search(r"\[.*\]", text, re.S)
+    if not m:
+        raise ImportError_("Couldn't find any trades in that screenshot.")
+    try:
+        return json.loads(m.group(0))
+    except json.JSONDecodeError:
+        raise ImportError_("The screenshot was read but the result wasn't valid. Try a clearer crop.")
+
+
+def _snap_level(price: float, mrh: float | None) -> float:
+    """Drop from MRH snapped to the nearest 10% calculator level (-0.1 … -0.9)."""
+    if not mrh:
+        return -0.2
+    drop = price / mrh - 1
+    return max(-0.9, min(-0.1, round(drop * 10) / 10))
+
+
+def build_rows(raw: list[dict]) -> list[dict]:
+    """Normalise model output into editable preview rows, filling gaps and flagging problems."""
+    accounts = db.get_accounts()
+    live_fx = fetcher.get_gbp_usd()
+    rows = []
+    for t in raw:
+        try:
+            side = str(t.get("side", "")).lower()
+            if side not in ("buy", "sell"):
+                continue
+            symbol = str(t.get("ticker") or "").upper().strip()
+            shares = float(t["shares"])
+            amount_gbp = abs(float(t["amount_gbp"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        notes = []
+        fx = t.get("fx_rate")
+        fx = float(fx) if fx else None
+        price = t.get("price_usd")
+        price = float(price) if price else None
+        if price and not fx:
+            fx = round(price * shares / amount_gbp, 8)
+            notes.append("FX worked out from price")
+        if not price:
+            fx = fx or live_fx
+            price = round(amount_gbp * fx / shares, 4)
+            notes.append("Price worked out from £ amount and today's FX, so it is approximate")
+        elif not fx:
+            fx = live_fx
+
+        acct = accounts[0]
+        label = (t.get("account") or "").lower()
+        for a in accounts:
+            if label and a["name"].lower() in label:
+                acct = a
+        date = str(t.get("date") or "")[:10]
+
+        w = db.get_watchlist_item(symbol) or {}
+        level = _snap_level(price, w.get("mrh_price")) if side == "buy" else None
+        if side == "buy" and not w.get("mrh_price"):
+            notes.append("No MRH on file, check the entry level")
+        if not symbol or (not w and not db.get_stock(symbol)):
+            notes.append("Symbol not in the app, check the ticker")
+
+        if side == "buy":
+            dup = db.position_exists(symbol, acct["id"], date, shares)
+        else:
+            dup = db.closed_trade_exists(symbol, acct["id"], date, shares)
+            held = sum(p["shares_bought"] for p in db.get_positions(symbol, acct["id"]))
+            if not held and not dup:
+                notes.append("No open position to close in this account")
+            elif held and shares > held * 1.005:
+                notes.append(f"Selling more than the {held:.4f} shares held")
+        if dup:
+            notes.append("Already recorded, left unticked")
+        rows.append({
+            "side": side, "symbol": symbol, "account_id": acct["id"], "shares": shares,
+            "price_usd": price, "amount_gbp": amount_gbp, "fx_rate": fx, "date": date,
+            "entry_level": level, "result_gbp": t.get("result_gbp"),
+            "include": not dup, "notes": "; ".join(notes),
+        })
+    return rows
+
+
+def apply_row(r: dict) -> str:
+    """Write one confirmed row to the database. Returns a human summary."""
+    sym = r["symbol"].upper()
+    if r["side"] == "buy":
+        w = db.get_watchlist_item(sym) or {}
+        db.add_position(
+            symbol=sym, entry_level=r["entry_level"], entry_price_usd=r["price_usd"],
+            shares_bought=r["shares"], amount_gbp=r["amount_gbp"],
+            amount_usd=r["amount_gbp"] * r["fx_rate"], fx_rate=r["fx_rate"],
+            entry_date=r["date"], notes="Imported from screenshot", account_id=r["account_id"],
+            mrh_used=w.get("mrh_price"),
+        )
+        return f"Bought {r['shares']:g} {sym} at ${r['price_usd']:,.2f} (£{r['amount_gbp']:,.2f}, {r['entry_level']*100:.0f}% entry)"
+    t = db.record_sell(
+        symbol=sym, account_id=r["account_id"], shares_sold=r["shares"],
+        sell_price_usd=r["price_usd"], proceeds_gbp=r["amount_gbp"],
+        fx_rate=r["fx_rate"], sell_date=r["date"], notes="Imported from screenshot",
+    )
+    sign = "+" if t["profit_gbp"] >= 0 else "-"
+    return (f"Sold {r['shares']:g} {sym} at ${r['price_usd']:,.2f} for £{r['amount_gbp']:,.2f}: "
+            f"{sign}£{abs(t['profit_gbp']):,.2f} ({(t['profit_pct'] or 0)*100:+.1f}%)")

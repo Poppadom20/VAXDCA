@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Import Trades — VAX DCA{% endblock %}
+{% block content %}
+
+<div class="mb-4">
+  <h5 class="mb-0 fw-bold">Import Trades</h5>
+  <small class="text-muted">Upload Trading 212 History or order-detail screenshots. Buys become entries, sells close the position and log the profit.</small>
+</div>
+
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+{% if results %}
+<div class="g-card g-card-green mb-4">
+  <div class="sec-title">Done</div>
+  <ul class="list-unstyled mb-3">
+    {% for r in results %}
+    <li class="{{ 'text-success' if r.ok else 'text-danger' }}">
+      <i class="bi {{ 'bi-check-circle' if r.ok else 'bi-x-circle' }}"></i> {{ r.text }}
+    </li>
+    {% endfor %}
+  </ul>
+  <a href="/" class="btn btn-sm btn-outline-info">Back to dashboard</a>
+  <a href="/import" class="btn btn-sm btn-outline-secondary">Import more</a>
+</div>
+{% endif %}
+
+{% if rows %}
+<form method="post" action="/import/apply" class="g-card g-card-green mb-4">
+  <div class="sec-title">Check before saving</div>
+  <small class="text-muted d-block mb-3">Fix anything that looks wrong, untick anything you don't want, then confirm.</small>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-3" style="min-width:900px">
+      <thead>
+        <tr class="text-muted small">
+          <th></th><th>Side</th><th>Symbol</th><th>Account</th><th>Shares</th>
+          <th>Price $</th><th>Amount £</th><th>FX</th><th>Date</th><th>Entry level</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td><input type="checkbox" name="include" value="{{ loop.index0 }}" {{ 'checked' if r.include }}></td>
+          <td>
+            <select name="side" class="form-select form-select-sm bg-dark text-white border-secondary">
+              <option value="buy" {{ 'selected' if r.side == 'buy' }}>Buy</option>
+              <option value="sell" {{ 'selected' if r.side == 'sell' }}>Sell</option>
+            </select>
+          </td>
+          <td><input name="symbol" value="{{ r.symbol }}" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:80px"></td>
+          <td>
+            <select name="account_id" class="form-select form-select-sm bg-dark text-white border-secondary">
+              {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if a.id == r.account_id }}>{{ a.name }}</option>{% endfor %}
+            </select>
+          </td>
+          <td><input name="shares" type="number" step="any" value="{{ r.shares }}" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:120px"></td>
+          <td><input name="price_usd" type="number" step="any" value="{{ r.price_usd }}" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"></td>
+          <td><input name="amount_gbp" type="number" step="any" value="{{ r.amount_gbp }}" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:110px"></td>
+          <td><input name="fx_rate" type="number" step="any" value="{{ r.fx_rate }}" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px"></td>
+          <td><input name="date" type="date" value="{{ r.date }}" class="form-control form-control-sm bg-dark text-white border-secondary"></td>
+          <td>
+            {% if r.side == 'buy' %}
+            <select name="entry_level" class="form-select form-select-sm bg-dark text-white border-secondary">
+              {% for lv in [-0.1,-0.2,-0.3,-0.4,-0.5,-0.6,-0.7,-0.8,-0.9] %}
+              <option value="{{ lv }}" {{ 'selected' if (r.entry_level - lv)|abs < 0.001 }}>{{ (lv*100)|int }}%</option>
+              {% endfor %}
+            </select>
+            {% else %}
+            <input type="hidden" name="entry_level" value=""><span class="text-muted small">n/a</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% if r.notes or r.result_gbp is not none %}
+        <tr><td></td><td colspan="9" class="small text-warning pt-0">
+          {{ r.notes }}{% if r.result_gbp is not none %}{{ ' · ' if r.notes }}Trading 212 result: £{{ '%.2f'|format(r.result_gbp) }}{% endif %}
+        </td></tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <button class="btn btn-sm btn-success">Save ticked trades</button>
+  <a href="/import" class="btn btn-sm btn-outline-secondary">Cancel</a>
+</form>
+{% endif %}
+
+{% if not rows %}
+<div class="g-card g-card-green mb-4">
+  <div class="sec-title">Upload screenshots</div>
+  {% if not api_key_set %}
+  <div class="alert alert-warning small">
+    <code>ANTHROPIC_API_KEY</code> isn't set on this server yet, so screenshots can't be read. Add it as a Railway variable (or in <code>.env</code> locally) and redeploy.
+  </div>
+  {% endif %}
+  <form method="post" action="/import/parse" enctype="multipart/form-data" id="import-form">
+    <input type="file" name="screenshots" accept="image/*" multiple required
+           class="form-control form-control-sm bg-dark text-white border-secondary mb-3">
+    <button class="btn btn-sm btn-outline-info" id="import-btn">Read screenshots</button>
+    <small class="text-muted ms-2">You can pick several at once. Nothing is saved until you confirm.</small>
+  </form>
+</div>
+{% endif %}
+
+<div class="g-card mb-4">
+  <div class="sec-title">Closed trades</div>
+  {% if closed_trades %}
+  {% set total = closed_trades|sum(attribute='profit_gbp') %}
+  <div class="mb-2 small text-muted">Realised total:
+    <span class="{{ 'text-success' if total >= 0 else 'text-danger' }} fw-bold">{{ '+' if total >= 0 }}£{{ '{:,.2f}'.format(total) }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr class="text-muted small"><th>Sold</th><th>Symbol</th><th>Shares</th><th>Sell $</th><th>Cost £</th><th>Proceeds £</th><th>Profit</th></tr></thead>
+      <tbody>
+        {% for t in closed_trades %}
+        <tr>
+          <td>{{ t.sell_date }}</td><td class="fw-bold">{{ t.symbol }}</td>
+          <td>{{ '%.4f'|format(t.shares_sold) }}</td><td>{{ fmt_usd(t.sell_price_usd) }}</td>
+          <td>{{ fmt_gbp(t.cost_gbp) }}</td><td>{{ fmt_gbp(t.proceeds_gbp) }}</td>
+          <td class="{{ 'text-success' if t.profit_gbp >= 0 else 'text-danger' }}">
+            {{ '+' if t.profit_gbp >= 0 }}£{{ '{:,.2f}'.format(t.profit_gbp) }}
+            {% if t.profit_pct is not none %}({{ '%+.1f'|format(t.profit_pct*100) }}%){% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <small class="text-muted">No closed trades yet.</small>
+  {% endif %}
+</div>
+
+{% endblock %}
+{% block extra_js %}
+<script>
+  const f = document.getElementById('import-form');
+  if (f) f.addEventListener('submit', () => {
+    const b = document.getElementById('import-btn');
+    b.disabled = true; b.textContent = 'Reading…';
+  });
+</script>
+{% endblock %}
