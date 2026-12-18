@@ -120,7 +120,7 @@ document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click',
 new Chart(document.getElementById('perfChart'), {
   type: 'line',
   data: { labels: {{ perf.chart.labels|tojson }}, datasets: [
-    { label: 'Portfolio value', data: {{ perf.chart.value|tojson }}, borderColor: '#a78bfa', backgroundColor: 'rgba(167,139,250,.18)', fill: true, tension: .25, pointRadius: 0, borderWidth: 2.5 },
+    { label: 'Portfolio value', data: {{ perf.chart.value|tojson }}, borderColor: '#a78bfa', backgroundColor: 'rgba(167,139,250,.18)', fill: true, tension: 0, pointRadius: 0, borderWidth: 2.5 },
     { label: 'Deposited', data: {{ perf.chart.deposited|tojson }}, borderColor: '#38bdf8', borderDash: [5,4], pointRadius: 0, borderWidth: 2, stepped: true }
   ]},
   options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
