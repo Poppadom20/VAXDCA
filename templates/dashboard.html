@@ -41,6 +41,31 @@
 }
 </style>
 
+{# ── Portfolio overview (live) ───────────────────────────────────────── #}
+<div class="pos-card mb-4" id="portfolio-panel">
+  <div class="d-flex flex-wrap align-items-end gap-4">
+    <div>
+      <span class="g-label">Portfolio Value</span>
+      <span class="fw-bold" id="pf-value" style="font-size:2rem;color:#a78bfa;text-shadow:0 0 16px rgba(167,139,250,.45)">—</span>
+      <span class="d-block" id="pf-return" style="font-size:.8rem;color:rgba(255,255,255,.4)">loading…</span>
+    </div>
+    <div class="d-flex flex-wrap gap-4 ms-lg-auto">
+      <div><span class="g-label">Deposited</span><span class="fw-bold" id="pf-deposited">—</span></div>
+      <div><span class="g-label">Cash</span><span class="fw-bold" id="pf-cash">—</span></div>
+      <div><span class="g-label">Open positions</span><span class="fw-bold" id="pf-open">—</span>
+           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)" id="pf-open-sub"></span></div>
+      <div><span class="g-label">Realised</span><span class="fw-bold" id="pf-realised">—</span>
+           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ num_closed }} closed</span></div>
+      <div><span class="g-label">Interest</span><span class="fw-bold" id="pf-interest">—</span></div>
+      <div><span class="g-label">Unrealised</span><span class="fw-bold" id="pf-unrealised">—</span>
+           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ all_positions|length }} open</span></div>
+    </div>
+  </div>
+  <div class="mt-2" style="font-size:.62rem;color:rgba(255,255,255,.28)">
+    Live prices, refreshed every 30s. Cash = deposits + realised profit + interest − cost of open positions.
+  </div>
+</div>
+
 {# ── Summary bar ──────────────────────────────────────────────────────── #}
 <div class="dash-stats-grid d-flex flex-wrap gap-3 align-items-center mb-4">
   <div class="dash-stat">
@@ -72,32 +97,6 @@
     <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices', event)">
       <i class="bi bi-arrow-repeat"></i> Refresh
     </button>
-  </div>
-</div>
-
-
-{# ── Portfolio overview (live) ───────────────────────────────────────── #}
-<div class="pos-card mb-4" id="portfolio-panel">
-  <div class="d-flex flex-wrap align-items-end gap-4">
-    <div>
-      <span class="g-label">Portfolio Value</span>
-      <span class="fw-bold" id="pf-value" style="font-size:2rem;color:#a78bfa;text-shadow:0 0 16px rgba(167,139,250,.45)">—</span>
-      <span class="d-block" id="pf-return" style="font-size:.8rem;color:rgba(255,255,255,.4)">loading…</span>
-    </div>
-    <div class="d-flex flex-wrap gap-4 ms-lg-auto">
-      <div><span class="g-label">Deposited</span><span class="fw-bold" id="pf-deposited">—</span></div>
-      <div><span class="g-label">Cash</span><span class="fw-bold" id="pf-cash">—</span></div>
-      <div><span class="g-label">Open positions</span><span class="fw-bold" id="pf-open">—</span>
-           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)" id="pf-open-sub"></span></div>
-      <div><span class="g-label">Realised</span><span class="fw-bold" id="pf-realised">—</span>
-           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ num_closed }} closed</span></div>
-      <div><span class="g-label">Interest</span><span class="fw-bold" id="pf-interest">—</span></div>
-      <div><span class="g-label">Unrealised</span><span class="fw-bold" id="pf-unrealised">—</span>
-           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ all_positions|length }} open</span></div>
-    </div>
-  </div>
-  <div class="mt-2" style="font-size:.62rem;color:rgba(255,255,255,.28)">
-    Live prices, refreshed every 30s. Cash = deposits + realised profit + interest − cost of open positions.
   </div>
 </div>
 
