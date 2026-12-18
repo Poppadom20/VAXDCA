@@ -41,72 +41,84 @@
 }
 </style>
 
-{# ── Portfolio overview (live) ───────────────────────────────────────── #}
-<div class="pos-card mb-4" id="portfolio-panel">
-  <div class="d-flex flex-wrap align-items-end gap-4">
-    <div>
+<style>
+.tile {
+  background: rgba(255,255,255,.025);
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 14px;
+  padding: .9rem 1.1rem;
+  height: 100%;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.tile .v { font-size: 1.45rem; font-weight: 700; line-height: 1.2; }
+.tile .sub { font-size: .68rem; color: rgba(255,255,255,.38); margin-top: 2px; min-height: 1em; }
+.hero {
+  background: linear-gradient(145deg, rgba(167,139,250,.14), rgba(167,139,250,.03));
+  border: 1px solid rgba(167,139,250,.3);
+  border-radius: 14px; padding: 1.2rem 1.4rem; height: 100%;
+  display: flex; flex-direction: column; justify-content: center;
+}
+</style>
+
+{# ── Portfolio overview (live): hero value + six equal tiles ─────────── #}
+<div class="row g-3 mb-3" id="portfolio-panel">
+  <div class="col-lg-4">
+    <div class="hero">
       <span class="g-label">Portfolio Value</span>
-      <span class="fw-bold" id="pf-value" style="font-size:2rem;color:#a78bfa;text-shadow:0 0 16px rgba(167,139,250,.45)">—</span>
-      <span class="d-block" id="pf-return" style="font-size:.8rem;color:rgba(255,255,255,.4)">loading…</span>
-    </div>
-    <div class="d-flex flex-wrap gap-4 ms-lg-auto">
-      <div><span class="g-label">Deposited</span><span class="fw-bold" id="pf-deposited">—</span></div>
-      <div><span class="g-label">Cash</span><span class="fw-bold" id="pf-cash">—</span></div>
-      <div><span class="g-label">Open positions</span><span class="fw-bold" id="pf-open">—</span>
-           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)" id="pf-open-sub"></span></div>
-      <div><span class="g-label">Realised</span><span class="fw-bold" id="pf-realised">—</span>
-           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ num_closed }} closed</span></div>
-      <div><span class="g-label">Interest</span><span class="fw-bold" id="pf-interest">—</span></div>
-      <div><span class="g-label">Unrealised</span><span class="fw-bold" id="pf-unrealised">—</span>
-           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ all_positions|length }} open</span></div>
+      <span class="fw-bold" id="pf-value" style="font-size:2.6rem;line-height:1.1;color:#a78bfa;text-shadow:0 0 18px rgba(167,139,250,.5)">—</span>
+      <span class="d-block mt-1" id="pf-return" style="font-size:.85rem;color:rgba(255,255,255,.4)">loading…</span>
+      <span class="d-block mt-2" style="font-size:.62rem;color:rgba(255,255,255,.28)">
+        Live prices, refreshed every 30s. Cash = deposits + realised + interest − cost of open positions.
+      </span>
     </div>
   </div>
-  <div class="mt-2" style="font-size:.62rem;color:rgba(255,255,255,.28)">
-    Live prices, refreshed every 30s. Cash = deposits + realised profit + interest − cost of open positions.
+  <div class="col-lg-8">
+    <div class="row row-cols-2 row-cols-md-3 g-3 h-100">
+      <div class="col"><div class="tile"><span class="g-label">Deposited</span><span class="v" id="pf-deposited">—</span><span class="sub">money put in</span></div></div>
+      <div class="col"><div class="tile"><span class="g-label">Cash</span><span class="v" id="pf-cash">—</span><span class="sub">available to trade</span></div></div>
+      <div class="col"><div class="tile"><span class="g-label">Invested</span><span class="v" id="pf-open">—</span><span class="sub" id="pf-open-sub"></span></div></div>
+      <div class="col"><div class="tile"><span class="g-label">Realised</span><span class="v" id="pf-realised">—</span><span class="sub">{{ num_closed }} closed trade{{ '' if num_closed == 1 else 's' }}</span></div></div>
+      <div class="col"><div class="tile"><span class="g-label">Unrealised</span><span class="v" id="pf-unrealised">—</span><span class="sub">{{ all_positions|length }} open position{{ '' if all_positions|length == 1 else 's' }}</span></div></div>
+      <div class="col"><div class="tile"><span class="g-label">Interest</span><span class="v" id="pf-interest">—</span><span class="sub">on cash</span></div></div>
+    </div>
   </div>
 </div>
 
-{# ── Summary bar ──────────────────────────────────────────────────────── #}
-<div class="dash-stats-grid d-flex flex-wrap gap-3 align-items-center mb-4">
-  <div class="dash-stat">
-    <span class="g-label">Open Positions</span>
-    <span class="fs-4 fw-bold" style="color:#00d4ff;text-shadow:0 0 14px rgba(0,212,255,.5)">
-      {{ all_positions | length }}
-    </span>
-  </div>
-  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
-    <span class="g-label">Signals Active</span>
-    <span class="fs-4 fw-bold" style="color:#ffc107;text-shadow:0 0 14px rgba(255,193,7,.4)">
-      {{ num_signals }}
-    </span>
-  </div>
-  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
-    <span class="g-label">GBP/USD</span>
-    <span class="fw-bold" style="color:rgba(255,255,255,.55)">{{ "%.4f"|format(fx_rate) }}</span>
-  </div>
-  {% if all_positions or num_closed %}
-  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
+{# ── Secondary stats: four equal tiles ────────────────────────────────── #}
+<div class="row row-cols-2 row-cols-lg-4 g-3 mb-4">
+  <div class="col"><div class="tile">
+    <span class="g-label">Positions held</span>
+    <span class="v" style="color:#00d4ff">{{ all_positions|length }}</span>
+    <span class="sub">of {{ accounts[0].num_positions if accounts else 4 }} slots</span>
+  </div></div>
+  <div class="col"><div class="tile">
+    <span class="g-label">Signals active</span>
+    <span class="v" style="color:#ffc107">{{ num_signals }}</span>
+    <span class="sub">ready &amp; approaching</span>
+  </div></div>
+  <div class="col"><div class="tile">
     <span class="g-label">Trades</span>
-    <span class="fs-4 fw-bold" style="color:#00d4ff">{{ all_positions|length + num_closed }}</span>
-    <span class="d-block" style="font-size:.72rem;color:rgba(255,255,255,.4);margin-top:1px">
-      {{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}
-    </span>
-  </div>
-  {% endif %}
-  <div class="ms-auto d-none d-md-flex gap-2">
-    <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices', event)">
-      <i class="bi bi-arrow-repeat"></i> Refresh
-    </button>
-  </div>
+    <span class="v" style="color:#00d4ff">{{ all_positions|length + num_closed }}</span>
+    <span class="sub">{{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}</span>
+  </div></div>
+  <div class="col"><div class="tile">
+    <span class="g-label">GBP / USD</span>
+    <span class="v" style="color:rgba(255,255,255,.7)">{{ "%.4f"|format(fx_rate) }}</span>
+    <span class="sub">used for live values</span>
+  </div></div>
 </div>
 
 <div class="row g-4">
 
   {# ── LEFT: Live Positions ─────────────────────────────────────────────── #}
-  <div class="col-lg-7">
+  <div class="col-lg-6">
     <div class="d-flex align-items-center gap-2 mb-3">
       <i class="bi bi-briefcase-fill" style="color:#00d4ff"></i>
       <span class="fw-bold" style="color:#00d4ff;text-shadow:0 0 10px rgba(0,212,255,.4)">Live Positions</span>
+      <span style="font-size:0.7rem;color:rgba(255,255,255,.25);margin-left:.25rem">updates every 30s</span>
+      <button class="ms-auto btn btn-sm btn-outline-secondary py-0" style="font-size:.7rem" onclick="triggerScan('prices', event)">
+        <i class="bi bi-arrow-repeat"></i> Refresh
+      </button>
     </div>
 
     {% if all_positions %}
@@ -192,7 +204,7 @@
   </div>
 
   {# ── RIGHT: Signals ──────────────────────────────────────────────────── #}
-  <div class="col-lg-5">
+  <div class="col-lg-6">
     <div class="d-flex align-items-center gap-2 mb-3">
       <i class="bi bi-lightning-charge-fill" style="color:#ffc107"></i>
       <span class="fw-bold" style="color:#ffc107;text-shadow:0 0 10px rgba(255,193,7,.4)">Signals</span>
