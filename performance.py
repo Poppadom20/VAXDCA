@@ -130,15 +130,23 @@ def build(force: bool = False) -> dict:
             rows.append({
                 "start": s, "end": end, "current": end >= today, "days": (min(end, today) - s).days + 1,
                 "start_value": a["portfolio"], "deposits": deps, "end_value": b["portfolio"],
+                "end_dep": b["dep"], "end_date": min(end, today),
                 "realised": b["real"] - a["real"], "unrealised": b["unreal"] - a["unreal"],
                 "interest": b["int"] - a["int"], "pnl": pnl, "pct": (pnl / base * 100) if base > 0 else None,
             })
         return rows[::-1]
 
+    tables = {k: periods(k) for k in ("day", "week", "month", "quarter", "year")}
+    series = {}
+    for k, rows in tables.items():
+        chrono = rows[::-1]
+        series[k] = {"labels": [r["end_date"].isoformat() for r in chrono],
+                     "value": [round(r["end_value"], 2) for r in chrono],
+                     "deposited": [round(r["end_dep"], 2) for r in chrono]}
     data = {
         "anchor": anchor, "today": today, "days_running": (today - anchor).days + 1,
         "now": state[today], "total_pct": (state[today]["profit"] / state[today]["dep"] * 100) if state[today]["dep"] else 0,
-        "tables": {k: periods(k) for k in ("day", "week", "month", "quarter", "year")},
+        "tables": tables, "series": series,
         "chart": {"labels": [d.isoformat() for d in days],
                   "value": [round(state[d]["portfolio"], 2) for d in days],
                   "deposited": [round(state[d]["dep"], 2) for d in days]},

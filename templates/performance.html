@@ -3,7 +3,7 @@
 {% block portfolio_strip %}{% endblock %}
 {% block content %}
 <style>
-.ptile { --c:148,163,184; border-radius:14px; padding:.8rem 1rem; height:100%;
+.ptile { --c:148,163,184; display:flex; flex-direction:column; justify-content:center; border-radius:14px; padding:.8rem 1rem; height:100%;
   border:1px solid rgba(var(--c),.4); background:linear-gradient(145deg,rgba(var(--c),.16),rgba(var(--c),.04) 60%);
   box-shadow:0 0 22px rgba(var(--c),.12), inset 0 1px 0 rgba(255,255,255,.08);
   -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
@@ -42,24 +42,24 @@
 <div class="alert alert-secondary">No deposits recorded yet. Add them on the Accounts page (or import a deposit screenshot) and performance will start from the first one.</div>
 {% else %}
 
-<div class="row g-3 mb-3">
-  <div class="col-lg-4 col-md-12">
-    <div class="ptile hero">
+<div class="row g-3 mb-3 align-items-stretch">
+  <div class="col-lg-4 col-md-12 d-flex">
+    <div class="ptile hero w-100">
       <div class="k">Since first deposit</div>
       <div class="v {{ cls(perf.now.profit) }}" style="color:{{ '#a78bfa' }}">{{ money(perf.now.profit) }}</div>
       <div class="s {{ cls(perf.now.profit) }}">{{ pct(perf.total_pct) }} on £{{ "{:,.0f}".format(perf.now.dep) }} deposited</div>
       <div class="s mt-1">Portfolio £{{ "{:,.0f}".format(perf.now.portfolio) }} · realised {{ money(perf.now.real) }} · unrealised {{ money(perf.now.unreal) }} · interest {{ money(perf.now.int) }}</div>
     </div>
   </div>
-  <div class="col-lg-8 col-md-12">
-    <div class="row row-cols-2 row-cols-md-5 g-3 h-100">
+  <div class="col-lg-8 col-md-12 d-flex">
+    <div class="row row-cols-2 row-cols-md-5 g-3 w-100 m-0" style="--bs-gutter-x:1rem">
       {% for key, label in [('day','Today'),('week','This week'),('month','This month'),('quarter','This quarter'),('year','This year')] %}
       {% set r = perf.tables[key][0] %}
       <div class="col"><div class="ptile pr">
         <div class="k">{{ label }}</div>
         <div class="v {{ cls(r.pnl) }}">{{ money(r.pnl) }}</div>
         <div class="s {{ cls(r.pnl) }}">{{ pct(r.pct) }}</div>
-        {% if key != 'day' %}<div class="s">from {{ r.start.strftime('%-d %b') }}</div>{% endif %}
+        <div class="s">{{ 'on ' if key == 'day' else 'from ' }}{{ r.start.strftime('%-d %b') }}</div>
       </div></div>
       {% endfor %}
     </div>
@@ -67,8 +67,16 @@
 </div>
 
 <div class="g-card mb-3">
-  <div class="sec-title">Portfolio value vs money deposited</div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <div class="sec-title mb-0">Portfolio value vs money deposited</div>
+    <div class="perf-tabs d-flex gap-1 ms-auto" id="chart-tabs">
+      {% for key, label in [('day','Daily'),('week','Weekly'),('month','Monthly'),('quarter','Quarterly'),('year','Annual')] %}
+      <button type="button" class="btn btn-sm btn-outline-secondary py-0 {{ 'active' if key == 'day' }}" data-chart="{{ key }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+  </div>
   <div style="height:230px"><canvas id="perfChart"></canvas></div>
+  <div class="small text-muted mt-1" id="chart-note"></div>
 </div>
 
 <div class="perf-tabs d-flex gap-2 mb-2">
@@ -117,11 +125,15 @@ document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click',
   document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-pane]').forEach(p => p.style.display = p.dataset.pane === b.dataset.tab ? '' : 'none');
 }));
-new Chart(document.getElementById('perfChart'), {
+const SERIES = {{ perf.series|tojson }};
+const NOTE = { day: 'One point per day.', week: 'One point at the end of each 7-day week from your first deposit.',
+  month: 'One point at the end of each month (counted from the 30th).', quarter: 'One point at the end of each 3-month quarter.',
+  year: 'One point at the end of each year of tracking.' };
+const chart = new Chart(document.getElementById('perfChart'), {
   type: 'line',
-  data: { labels: {{ perf.chart.labels|tojson }}, datasets: [
-    { label: 'Portfolio value', data: {{ perf.chart.value|tojson }}, borderColor: '#a78bfa', backgroundColor: 'rgba(167,139,250,.18)', fill: true, tension: 0, pointRadius: 0, borderWidth: 2.5 },
-    { label: 'Deposited', data: {{ perf.chart.deposited|tojson }}, borderColor: '#38bdf8', borderDash: [5,4], pointRadius: 0, borderWidth: 2, stepped: true }
+  data: { labels: [], datasets: [
+    { label: 'Portfolio value', data: [], borderColor: '#a78bfa', backgroundColor: 'rgba(167,139,250,.18)', fill: true, tension: 0, borderWidth: 2.5 },
+    { label: 'Deposited', data: [], borderColor: '#38bdf8', borderDash: [5,4], borderWidth: 2, stepped: true }
   ]},
   options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
     plugins: { legend: { labels: { color: '#aab3c2' } },
@@ -129,6 +141,19 @@ new Chart(document.getElementById('perfChart'), {
     scales: { x: { ticks: { color: '#7d879a', maxTicksLimit: 8 }, grid: { color: 'rgba(255,255,255,.04)' } },
               y: { ticks: { color: '#7d879a', callback: v => '£' + v.toLocaleString('en-GB') }, grid: { color: 'rgba(255,255,255,.05)' } } } }
 });
+function showSeries(kind) {
+  const s = SERIES[kind];
+  chart.data.labels = s.labels;
+  chart.data.datasets[0].data = s.value;
+  chart.data.datasets[1].data = s.deposited;
+  const pts = kind === 'day' ? 0 : 4;
+  chart.data.datasets.forEach(d => d.pointRadius = pts);
+  chart.update();
+  document.querySelectorAll('[data-chart]').forEach(b => b.classList.toggle('active', b.dataset.chart === kind));
+  document.getElementById('chart-note').textContent = NOTE[kind] + (s.labels.length < 3 ? ' (Only ' + s.labels.length + ' so far.)' : '');
+}
+document.querySelectorAll('[data-chart]').forEach(b => b.addEventListener('click', () => showSeries(b.dataset.chart)));
+showSeries('day');
 </script>
 {% endif %}
 {% endblock %}
