@@ -50,12 +50,6 @@
     </span>
   </div>
   <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
-    <span class="g-label">Total Invested</span>
-    <span class="fs-4 fw-bold" style="color:#a78bfa;text-shadow:0 0 14px rgba(167,139,250,.4)">
-      {{ fmt_gbp(total_gbp_invested) }}
-    </span>
-  </div>
-  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
     <span class="g-label">Signals Active</span>
     <span class="fs-4 fw-bold" style="color:#ffc107;text-shadow:0 0 14px rgba(255,193,7,.4)">
       {{ num_signals }}
@@ -73,21 +67,36 @@
       {{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}
     </span>
   </div>
-  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
-    <span class="g-label">Portfolio P&amp;L</span>
-    <span class="fs-4 fw-bold" id="portfolio-pl-gbp" style="color:rgba(255,255,255,.3)">—</span>
-    <span class="d-block" id="portfolio-pl-pct" style="font-size:.72rem;color:rgba(255,255,255,.3);margin-top:1px">loading…</span>
-  </div>
-  <div class="dash-stat dash-stat-sep" style="border-left:1px solid rgba(255,255,255,.08);padding-left:1rem">
-    <span class="g-label">Portfolio Value</span>
-    <span class="fs-4 fw-bold" id="portfolio-value" style="color:#a78bfa">—</span>
-    <span class="d-block" id="portfolio-value-sub" style="font-size:.72rem;color:rgba(255,255,255,.4);margin-top:1px">cash + open positions</span>
-  </div>
   {% endif %}
   <div class="ms-auto d-none d-md-flex gap-2">
     <button class="btn btn-sm btn-outline-secondary" onclick="triggerScan('prices', event)">
       <i class="bi bi-arrow-repeat"></i> Refresh
     </button>
+  </div>
+</div>
+
+
+{# ── Portfolio overview (live) ───────────────────────────────────────── #}
+<div class="pos-card mb-4" id="portfolio-panel">
+  <div class="d-flex flex-wrap align-items-end gap-4">
+    <div>
+      <span class="g-label">Portfolio Value</span>
+      <span class="fw-bold" id="pf-value" style="font-size:2rem;color:#a78bfa;text-shadow:0 0 16px rgba(167,139,250,.45)">—</span>
+      <span class="d-block" id="pf-return" style="font-size:.8rem;color:rgba(255,255,255,.4)">loading…</span>
+    </div>
+    <div class="d-flex flex-wrap gap-4 ms-lg-auto">
+      <div><span class="g-label">Deposited</span><span class="fw-bold" id="pf-deposited">—</span></div>
+      <div><span class="g-label">Cash</span><span class="fw-bold" id="pf-cash">—</span></div>
+      <div><span class="g-label">Open positions</span><span class="fw-bold" id="pf-open">—</span>
+           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)" id="pf-open-sub"></span></div>
+      <div><span class="g-label">Realised</span><span class="fw-bold" id="pf-realised">—</span>
+           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ num_closed }} closed</span></div>
+      <div><span class="g-label">Unrealised</span><span class="fw-bold" id="pf-unrealised">—</span>
+           <span class="d-block" style="font-size:.65rem;color:rgba(255,255,255,.35)">{{ all_positions|length }} open</span></div>
+    </div>
+  </div>
+  <div class="mt-2" style="font-size:.62rem;color:rgba(255,255,255,.28)">
+    Live prices, refreshed every 30s. Cash = deposits + realised profit − cost of open positions (cash interest not included).
   </div>
 </div>
 
@@ -108,6 +117,7 @@
            data-sym="{{ pos.symbol }}"
            data-avg="{{ avg or 0 }}"
            data-gbp="{{ pos.total_gbp_invested or 0 }}"
+           data-shares="{{ pos.total_shares or 0 }}"
            data-fx="{{ fx_rate }}"
            data-targets="{% for t in pos.exit_targets %}{{ t.price_usd }}:{{ t.label }}{% if not loop.last %},{% endif %}{% endfor %}">
 
@@ -249,6 +259,7 @@
   // Collect all symbols across positions + signals
   const posCards = document.querySelectorAll('.pos-card[data-sym]');
   const symbols = [...new Set([...posCards].map(c => c.dataset.sym))];
+  const FX = parseFloat('{{ fx_rate }}') || 0;
 
   async function refresh() {
     let data = {};
@@ -259,7 +270,7 @@
       } catch (e) { return; }
     }
 
-    let totalPlGbp = 0, totalInvestedGbp = 0, hasAllPrices = true;
+    let totalValueGbp = 0, totalCostGbp = 0, hasAllPrices = true;
 
     posCards.forEach(card => {
       const sym = card.dataset.sym;
@@ -282,20 +293,22 @@
         dayEl.innerHTML = `<span style="color:${col}">${chg >= 0 ? '▲' : '▼'}${Math.abs(chg).toFixed(2)}% today</span>`;
       }
 
-      // P&L vs average entry
+      // P&L: value now (shares x price / FX) vs what it cost in GBP
+      const shares = parseFloat(card.dataset.shares) || 0;
+      const valueGbp = shares && FX ? shares * price / FX : gbp;
       const plEl = card.querySelector('.pos-pl');
-      if (plEl && avg > 0) {
-        const plPct = (price - avg) / avg * 100;
-        const plGbp = gbp * (plPct / 100);
+      if (plEl && gbp > 0) {
+        const plGbp = valueGbp - gbp;
+        const plPct = plGbp / gbp * 100;
         const col   = plPct >= 0 ? '#00ff88' : '#ff4466';
         const sign  = plPct >= 0 ? '+' : '';
-        const gbpStr = `${sign}${plGbp >= 0 ? '£' : '-£'}${Math.abs(plGbp).toFixed(0)}`;
+        const gbpStr = `${plGbp >= 0 ? '+£' : '-£'}${Math.abs(plGbp).toFixed(0)}`;
         plEl.innerHTML = `
           <span style="color:${col};font-size:1.2rem">${sign}${plPct.toFixed(2)}%</span>
           <span style="display:block;color:${col};font-size:.9rem;opacity:.9;margin-top:1px">${gbpStr}</span>`;
-        totalPlGbp      += plGbp;
-        totalInvestedGbp += gbp;
       }
+      totalValueGbp += valueGbp;
+      totalCostGbp  += gbp;
 
       // Exit target chips
       const tgtContainer = card.querySelector('.pos-targets');
@@ -306,34 +319,25 @@
       }
     });
 
-    // Portfolio total P&L = realised (closed trades, permanent) + unrealised (open, live)
-    const realised   = parseFloat('{{ realised_gbp }}') || 0;
-    const baseFund   = parseFloat('{{ base_fund }}') || 0;
-    const fundTotal  = parseFloat('{{ fund_total }}') || 0;
-    const costOpen   = parseFloat('{{ total_gbp_invested }}') || 0;
+    // Portfolio overview. Cash = deposits + realised - cost of open positions.
+    const realised  = parseFloat('{{ realised_gbp }}') || 0;
+    const deposited = parseFloat('{{ capital_gbp }}') || 0;
+    const unrealised = totalValueGbp - totalCostGbp;
+    const cash = deposited + realised - totalCostGbp;
+    const total = cash + totalValueGbp;
     const fmt = v => `${v < 0 ? '-' : ''}£${Math.abs(v).toLocaleString('en-GB', {maximumFractionDigits: 0})}`;
-    const plGbpEl  = document.getElementById('portfolio-pl-gbp');
-    const plPctEl  = document.getElementById('portfolio-pl-pct');
-    if (plGbpEl) {
-      const total = realised + totalPlGbp;
-      const col  = total >= 0 ? '#00ff88' : '#ff4466';
-      plGbpEl.textContent = (total >= 0 ? '+' : '') + fmt(total);
-      plGbpEl.style.color = col;
-      plGbpEl.style.textShadow = `0 0 14px ${col}66`;
-      if (plPctEl) {
-        const pct = baseFund > 0 ? total / baseFund * 100 : 0;
-        plPctEl.textContent = `${fmt(realised)} realised · ${fmt(totalPlGbp)} open · ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-        plPctEl.style.color = col;
-      }
-    }
-    // Portfolio value = fund (deposits + realised) + unrealised. Cash = fund - cost of open positions.
-    const valEl = document.getElementById('portfolio-value');
-    if (valEl) {
-      valEl.textContent = fmt(fundTotal + totalPlGbp);
-      const cash = fundTotal - costOpen;
-      document.getElementById('portfolio-value-sub').textContent =
-        `${fmt(cash)} cash · ${fmt(costOpen + totalPlGbp)} invested`;
-    }
+    const sgn = v => (v >= 0 ? '+' : '') + fmt(v);
+    const colour = v => v >= 0 ? '#00ff88' : '#ff4466';
+    const set = (id, text, col) => { const e = document.getElementById(id); if (e) { e.textContent = text; if (col) e.style.color = col; } };
+    set('pf-value', fmt(total));
+    set('pf-deposited', fmt(deposited));
+    set('pf-cash', fmt(cash));
+    set('pf-open', fmt(totalValueGbp));
+    set('pf-open-sub', `cost ${fmt(totalCostGbp)}`);
+    set('pf-realised', sgn(realised), colour(realised));
+    set('pf-unrealised', sgn(unrealised), colour(unrealised));
+    const ret = total - deposited;
+    set('pf-return', `${sgn(ret)} (${deposited > 0 ? (ret / deposited * 100).toFixed(2) : '0.00'}%) since deposit`, colour(ret));
   }
 
   refresh();

@@ -23,20 +23,15 @@
     <div class="card-body">
       <div class="row g-3 mb-3">
         <div class="col-6">
-          <div class="text-muted small">Total Fund</div>
-          <div class="fw-bold glow-{{ color }}" style="font-size:1.4rem">£{{ "{:,.0f}".format(acc.total_fund_gbp) }}</div>
-        </div>
-        <div class="col-6">
-          <div class="text-muted small">Per Position</div>
-          <div class="fw-bold" style="font-size:1.1rem">£{{ "{:,.0f}".format(acc.total_fund_gbp / acc.num_positions) }}</div>
+          <div class="text-muted small">{{ 'Total deposited' if acc.deposits else 'Total Fund' }}</div>
+          <div class="fw-bold glow-{{ color }}" style="font-size:1.4rem">
+            £{{ "{:,.2f}".format(acc.deposits_total if acc.deposits else acc.total_fund_gbp) }}
+          </div>
         </div>
         <div class="col-6">
           <div class="text-muted small">Slots</div>
-          <div class="fw-bold">{{ acc.num_positions }}</div>
-        </div>
-        <div class="col-6">
-          <div class="text-muted small">USD equivalent</div>
-          <div class="fw-bold text-muted">${{ "{:,.0f}".format(acc.total_fund_gbp * fx_rate) }}</div>
+          <div class="fw-bold" style="font-size:1.1rem">{{ acc.num_positions }}</div>
+          <div class="text-muted" style="font-size:.65rem">£{{ "{:,.0f}".format(acc.total_fund_gbp / acc.num_positions) }} per position</div>
         </div>
       </div>
       {% if acc.notes %}
@@ -45,14 +40,16 @@
 
       <form method="post" action="/accounts/{{ acc.id }}/update">
         <div class="row g-2">
+          {% if acc.deposits %}
+          <input type="hidden" name="total_fund_gbp" value="{{ acc.total_fund_gbp }}">
+          {% else %}
           <div class="col-6">
             <label class="form-label small text-muted">Total Fund (GBP)</label>
             <input type="number" name="total_fund_gbp"
                    class="form-control form-control-sm bg-dark text-white border-secondary"
-                   value="{{ acc.total_fund_gbp }}" step="0.01" required
-                   {{ 'readonly title="Worked out from deposits + realised profit"' if acc.deposits else '' }}>
-            {% if acc.deposits %}<div class="text-muted" style="font-size:.65rem">Calculated: deposits + realised profit</div>{% endif %}
+                   value="{{ acc.total_fund_gbp }}" step="0.01" required>
           </div>
+          {% endif %}
           <div class="col-6">
             <label class="form-label small text-muted">No. of Positions</label>
             <input type="number" name="num_positions"

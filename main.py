@@ -131,14 +131,15 @@ async def dashboard(request: Request):
 
     closed = db.get_closed_trades(limit=100000)
     realised_gbp = sum(t["profit_gbp"] for t in closed)
-    fund_total = sum(a["total_fund_gbp"] for a in accounts)
+    # Money put in = recorded deposits only (an account with none, like a hand-typed
+    # placeholder fund, isn't counted until its deposits are recorded)
+    capital_gbp = sum(d["amount_gbp"] for a in accounts for d in db.get_deposits(a["id"]))
 
     return templates.TemplateResponse(request, "dashboard.html", {
         "realised_gbp": realised_gbp,
         "num_closed": len(closed),
         "num_wins": sum(1 for t in closed if t["profit_gbp"] > 0),
-        "fund_total": fund_total,
-        "base_fund": fund_total - realised_gbp,
+        "capital_gbp": capital_gbp,
         "all_positions": all_positions,
         "signals": signals,
         "accounts": accounts,
