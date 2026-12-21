@@ -3,6 +3,8 @@ import os
 import sys
 import logging
 import threading
+import time
+from urllib.parse import quote
 from collections import Counter
 from pathlib import Path
 from datetime import datetime
@@ -20,7 +22,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from contextlib import asynccontextmanager
 
+import auth
 import database as db
+import alerts
+import insights
 import fetcher
 import analysis
 import scheduler
@@ -83,7 +88,62 @@ templates.env.globals.update(
     fmt_usd=_fmt_usd,
     fmt_gbp=_fmt_gbp,
     now=datetime.utcnow,
+    auth_enabled=auth.enabled,
 )
+
+
+# ---------------------------------------------------------------------------
+# Login
+# ---------------------------------------------------------------------------
+
+_OPEN_PATHS = ("/login", "/static/", "/api/status")   # /api/status is Railway's health check
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    path = request.url.path
+    if (auth.enabled() and not path.startswith(_OPEN_PATHS)
+            and not auth.valid_token(request.cookies.get(auth.COOKIE, ""))):
+        if path.startswith("/api/") or request.method != "GET":
+            return JSONResponse({"error": "Please log in"}, status_code=401)
+        return RedirectResponse(f"/login?next={quote(path)}", status_code=303)
+    return await call_next(request)
+
+
+def _safe_next(path: str) -> str:
+    """Only ever send people back to a page on this site."""
+    return path if path.startswith("/") and not path.startswith("//") and "\\" not in path else "/"
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, next: str = "/"):
+    if not auth.enabled():
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(request, "login.html", {"next": _safe_next(next), "error": None})
+
+
+@app.post("/login", response_class=HTMLResponse)
+def login_submit(request: Request, password: str = Form(...), next: str = Form(default="/")):
+    ip = auth.client_ip(request)
+    error = "Too many attempts. Try again in 15 minutes."
+    if not auth.locked_out(ip):
+        if auth.check_password(ip, password):
+            response = RedirectResponse(_safe_next(next), status_code=303)
+            secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+            response.set_cookie(auth.COOKIE, auth.make_token(), max_age=auth.LIFETIME,
+                                httponly=True, secure=secure, samesite="lax")
+            return response
+        time.sleep(1)
+        error = "That password isn't right."
+    return templates.TemplateResponse(request, "login.html", {"next": _safe_next(next), "error": error},
+                                      status_code=401)
+
+
+@app.post("/logout")
+def logout():
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(auth.COOKIE)
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -144,7 +204,7 @@ async def dashboard(request: Request):
         "capital_gbp": capital_gbp,
         "deposit_list": [[d["deposit_date"][:10], d["amount_gbp"]] for a in accounts for d in db.get_deposits(a["id"])],
         "interest_gbp": interest_gbp,
-        "pending_orders": [{"shares": o["shares"], "limit": o["limit_price_usd"]} for o in db.get_pending_orders()],
+        "pending_orders": [{"shares": o["shares"], "limit": o["limit_price_usd"]} for o in db.get_buy_orders()],
         "all_positions": all_positions,
         "signals": signals,
         "accounts": accounts,
@@ -224,12 +284,15 @@ async def screener(request: Request):
 
 
 @app.get("/screener/all", response_class=HTMLResponse)
-async def screener_all(request: Request):
-    """Show all scanned stocks including those that fail."""
+def screener_all(request: Request):
+    """Every scanned stock, including the ones that fail, with why they fail."""
     stocks = db.get_all_stocks()
-    return templates.TemplateResponse(request, "screener.html", {
-        "stocks": stocks,
-        "show_all": True,
+    for s in stocks:
+        raw = s.get("fail_reasons") or ""
+        s["reasons"] = raw.strip("[]").replace("'", "")
+    stocks.sort(key=lambda s: (not s.get("fundamental_pass"), s["symbol"]))
+    return templates.TemplateResponse(request, "screener_all.html", {
+        "stocks": stocks, "num_pass": sum(1 for s in stocks if s.get("fundamental_pass")),
     })
 
 
@@ -260,6 +323,7 @@ async def watchlist_view(request: Request):
         "items": items,
         "fx_rate": fx,
         "sector_counts": dict(sorted(sector_counts.items(), key=lambda x: -x[1])),
+        "heat": insights.heatmap(items, set(db.get_invested_symbols())),
         "occupied_sectors": occupied_sectors,
     })
 
@@ -750,6 +814,14 @@ async def import_manual(request: Request):
                                       _import_ctx(rows=[trade_import.blank_row()], manual=True))
 
 
+@app.post("/import/pending/{order_id}/type")
+async def import_pending_type(order_id: int, order_type: str = Form(...)):
+    if order_type not in ("buy", "stop", "sell"):
+        raise HTTPException(status_code=400, detail="Unknown order type")
+    db.set_pending_type(order_id, order_type)
+    return RedirectResponse("/import", status_code=303)
+
+
 @app.post("/import/pending/{order_id}/delete")
 async def import_pending_delete(order_id: int):
     db.delete_pending_order(order_id)
@@ -946,7 +1018,9 @@ def _trend_lines(ohlcv: list, high_idxs: list, low_idxs: list) -> list:
 # ---------------------------------------------------------------------------
 
 @app.get("/api/status")
-async def api_status():
+async def api_status(request: Request):
+    if auth.enabled() and not auth.valid_token(request.cookies.get(auth.COOKIE, "")):
+        return {"ok": True}
     watchlist = db.get_watchlist()
     stocks = db.get_all_stocks()
     accounts = db.get_accounts()
@@ -1141,6 +1215,28 @@ def performance_page(request: Request, refresh: int = 0):
     return templates.TemplateResponse(request, "performance.html", {"perf": performance.build(force=bool(refresh))})
 
 
+@app.get("/api/today")
+def api_today():
+    """Actions and price ladders for the dashboard (sync: looks up prices)."""
+    return insights.today()
+
+
+@app.get("/insights", response_class=HTMLResponse)
+def insights_page(request: Request, test: str = ""):
+    return templates.TemplateResponse(request, "insights.html", {
+        **insights.page(),
+        "email_method": alerts.email_method(), "email_to": alerts.ALERT_EMAIL,
+        "recent_alerts": db.get_recent_alerts(10), "test_result": test,
+    })
+
+
+@app.post("/alerts/test")
+def alerts_test():
+    sent, error = alerts.deliver("VAX DCA test email",
+                                 f'<p>Alerts are working. <a href="{alerts.app_url()}">Open the app</a></p>')
+    return RedirectResponse("/insights?test=" + ("ok" if sent else quote(error)) + "#alerts", status_code=303)
+
+
 @app.get("/api/portfolio")
 async def api_portfolio():
     """Figures for the compact portfolio strip shown on every page (prices are applied client-side)."""
@@ -1169,7 +1265,7 @@ async def api_portfolio():
         "fx": fetcher.get_gbp_usd(),
         "holdings": holdings,
         "pending": [{"symbol": o["symbol"], "shares": o["shares"], "limit": o["limit_price_usd"]}
-                    for o in db.get_pending_orders()],
+                    for o in db.get_buy_orders()],
     })
 
 

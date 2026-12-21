@@ -186,6 +186,9 @@ def init_db():
         cols = [r[1] for r in conn.execute("PRAGMA table_info(positions)").fetchall()]
         if "account_id" not in cols:
             conn.execute("ALTER TABLE positions ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
+        order_cols = [r[1] for r in conn.execute("PRAGMA table_info(pending_orders)").fetchall()]
+        if "order_type" not in order_cols:     # 'buy' | 'stop' | 'sell'
+            conn.execute("ALTER TABLE pending_orders ADD COLUMN order_type TEXT NOT NULL DEFAULT 'buy'")
         if "mrh_used" not in cols:
             conn.execute("ALTER TABLE positions ADD COLUMN mrh_used REAL")
         conn.commit()
@@ -351,7 +354,7 @@ def add_position(symbol, entry_level, entry_price_usd, shares_bought,
         conn.execute("UPDATE watchlist SET invested=1 WHERE symbol=?", (symbol,))
         # A filled limit order is no longer pending: drop the matching one (same stock, ~same size)
         row = conn.execute(
-            "SELECT id FROM pending_orders WHERE symbol=? AND account_id=? "
+            "SELECT id FROM pending_orders WHERE symbol=? AND account_id=? AND order_type='buy' "
             "AND ABS(shares-?) <= MAX(0.01, ?*0.01) ORDER BY ABS(limit_price_usd-?) LIMIT 1",
             (symbol, account_id, shares_bought, shares_bought, entry_price_usd or 0)).fetchone()
         if row:
@@ -359,16 +362,17 @@ def add_position(symbol, entry_level, entry_price_usd, shares_bought,
         conn.commit()
 
 
-def add_pending_order(account_id: int, symbol: str, shares: float, limit_price_usd: float) -> bool:
-    """Record a pending limit buy. Returns False if an identical one is already recorded."""
+def add_pending_order(account_id: int, symbol: str, shares: float, limit_price_usd: float,
+                      order_type: str = "buy") -> bool:
+    """Record a pending order (buy, stop or sell). Returns False if an identical one is already recorded."""
     with get_conn() as conn:
         if conn.execute("SELECT 1 FROM pending_orders WHERE symbol=? AND account_id=? "
                         "AND ABS(shares-?)<0.01 AND ABS(limit_price_usd-?)<0.005",
                         (symbol.upper(), account_id, shares, limit_price_usd)).fetchone():
             return False
-        conn.execute("INSERT INTO pending_orders (account_id, symbol, shares, limit_price_usd, created_at) "
-                     "VALUES (?,?,?,?,?)", (account_id, symbol.upper(), shares, limit_price_usd,
-                                            datetime.utcnow().strftime("%Y-%m-%d")))
+        conn.execute("INSERT INTO pending_orders (account_id, symbol, shares, limit_price_usd, created_at, order_type) "
+                     "VALUES (?,?,?,?,?,?)", (account_id, symbol.upper(), shares, limit_price_usd,
+                                              datetime.utcnow().strftime("%Y-%m-%d"), order_type))
         conn.commit()
         return True
 
@@ -384,6 +388,17 @@ def get_pending_orders(account_id: int = None):
     with get_conn() as conn:
         q = "SELECT * FROM pending_orders" + (" WHERE account_id=?" if account_id else "") + " ORDER BY symbol, limit_price_usd DESC"
         return [dict(r) for r in conn.execute(q, (account_id,) if account_id else ()).fetchall()]
+
+
+def set_pending_type(order_id: int, order_type: str):
+    with get_conn() as conn:
+        conn.execute("UPDATE pending_orders SET order_type=? WHERE id=?", (order_type, order_id))
+        conn.commit()
+
+
+def get_buy_orders():
+    """Only buy orders set cash aside; stops and sell limits do not."""
+    return [o for o in get_pending_orders() if o["order_type"] == "buy"]
 
 
 def delete_pending_order(order_id: int):
@@ -497,6 +512,9 @@ def record_sell(symbol: str, account_id: int, shares_sold: float, sell_price_usd
         if archive_rows:
             conn.execute("DELETE FROM positions WHERE symbol=? AND account_id=?", (symbol, account_id))
             conn.execute("UPDATE watchlist SET invested=0 WHERE symbol=?", (symbol,))
+            # Position gone, so any stop or sell order against it is finished with
+            conn.execute("DELETE FROM pending_orders WHERE symbol=? AND account_id=? AND order_type!='buy'",
+                         (symbol, account_id))
         acct = conn.execute("SELECT name, total_fund_gbp FROM accounts WHERE id=?", (account_id,)).fetchone()
         fund_before = fund_after = None
         if acct:

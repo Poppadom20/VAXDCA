@@ -1,0 +1,10 @@
+# private or machine-specific: never commit
+.env
+*.db
+*.db-wal
+*.db-shm
+*.db.bak*
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

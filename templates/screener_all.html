@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}All scanned stocks — VAX DCA{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h5 class="mb-0 fw-bold">All scanned stocks</h5>
+    <small class="text-muted">{{ stocks|length }} scanned · {{ num_pass }} pass · <span id="sa-shown"></span></small>
+  </div>
+  <div class="d-flex gap-2">
+    <input id="sa-q" class="form-control form-control-sm bg-dark text-white border-secondary" placeholder="Search symbol, name or sector" style="width:260px">
+    <a href="/screener" class="btn btn-sm btn-outline-secondary">← Screener</a>
+  </div>
+</div>
+<div class="card"><div class="card-body p-0 table-responsive">
+  <table class="table table-dark table-sm table-hover mb-0" style="font-size:.76rem">
+    <thead><tr><th>Symbol</th><th>Name</th><th>Sector</th><th>Result</th><th>Why it fails</th></tr></thead>
+    <tbody id="sa-body">
+    {% for s in stocks %}
+      <tr>
+        <td class="fw-bold"><a class="text-white text-decoration-none" href="/position/{{ s.symbol }}">{{ s.symbol }}</a></td>
+        <td class="text-muted">{{ (s.name or '')[:32] }}</td>
+        <td class="text-muted">{{ s.sector or '—' }}</td>
+        <td>{% if s.fundamental_pass %}<span class="text-vax fw-bold">Pass</span>{% else %}<span class="text-muted">Fail</span>{% endif %}</td>
+        <td class="text-muted">{{ s.reasons }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+<div class="text-center mt-2"><button id="sa-more" class="btn btn-sm btn-outline-secondary">Show more</button></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  // A few thousand rows: only draw the first few hundred matches
+  const rows = [...document.getElementById('sa-body').rows];
+  const q = document.getElementById('sa-q'), more = document.getElementById('sa-more');
+  let limit = 300;
+  function draw() {
+    const term = q.value.trim().toLowerCase();
+    let n = 0;
+    rows.forEach(r => {
+      const hit = !term || r.textContent.toLowerCase().includes(term);
+      if (hit) n++;
+      r.style.display = hit && n <= limit ? '' : 'none';
+    });
+    document.getElementById('sa-shown').textContent = `showing ${Math.min(n, limit)} of ${n}`;
+    more.style.display = n > limit ? '' : 'none';
+  }
+  q.addEventListener('input', () => { limit = 300; draw(); });
+  more.addEventListener('click', () => { limit += 500; draw(); });
+  draw();
+})();
+</script>
+{% endblock %}

@@ -24,11 +24,11 @@ API_URL = "https://api.anthropic.com/v1/messages"
 MODEL = os.getenv("TRADE_IMPORT_MODEL", "claude-sonnet-5-5")
 
 PROMPT = """These are screenshots from the Trading 212 web app (History list and/or a single order's detail panel).
-Extract every FILLED share trade you can see. Also extract deposits (e.g. "Inbound SIPP Transfer", "Deposit") as side "deposit". Also extract each "Interest on cash" row as side "interest" (amount_gbp = the positive amount; date from the day heading it sits under; "Today" and "Yesterday" headings mean {today} and the day before). Also extract each row of a "Pending orders" list (e.g. "Buy Mueller Industries · 224.23 · LIMIT @ $42.67") as side "pending": ticker, shares = the quantity, price_usd = the limit price, amount_gbp = 0, date = {today}. Ignore dividends and anything Cancelled.
+Extract every FILLED share trade you can see. Also extract deposits (e.g. "Inbound SIPP Transfer", "Deposit") as side "deposit". Also extract each "Interest on cash" row as side "interest" (amount_gbp = the positive amount; date from the day heading it sits under; "Today" and "Yesterday" headings mean {today} and the day before). Also extract each row of a "Pending orders" list (e.g. "Buy Mueller Industries · 224.23 · LIMIT @ $42.67") as side "pending" for a Buy order, "pending_stop" for a Sell order marked STOP, or "pending_sell" for a Sell order marked LIMIT (read the Buy/Sell word and the STOP/LIMIT word carefully: a sell order must never be returned as "pending"): ticker, shares = the quantity, price_usd = the order price, amount_gbp = 0, date = {today}. Ignore dividends and anything Cancelled.
 
 Return ONLY a JSON array, no prose. One object per trade:
 {
-  "side": "buy" | "sell" | "deposit" | "interest" | "pending",
+  "side": "buy" | "sell" | "deposit" | "interest" | "pending" | "pending_stop" | "pending_sell",
   "ticker": for a deposit or interest use null; otherwise US ticker symbol (e.g. "RDDT" for Reddit, "NVDA" for Nvidia, "FSLR" for First Solar),
   "company": name as shown,
   "shares": number of shares (full precision as shown),
@@ -132,11 +132,11 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
     for t in raw:
         try:
             side = str(t.get("side", "")).lower()
-            if side not in ("buy", "sell", "deposit", "interest", "pending"):
+            if side not in ("buy", "sell", "deposit", "interest", "pending", "pending_stop", "pending_sell"):
                 continue
             symbol = str(t.get("ticker") or "").upper().strip()
             shares = float(t.get("shares") or 0) if side not in ("deposit", "interest") else 0.0
-            amount_gbp = abs(float(t.get("amount_gbp") or 0)) if side == "pending" else abs(float(t["amount_gbp"]))
+            amount_gbp = abs(float(t.get("amount_gbp") or 0)) if side.startswith("pending") else abs(float(t["amount_gbp"]))
         except (KeyError, TypeError, ValueError):
             continue
         notes = []
@@ -155,7 +155,7 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
                 "notes": "Already recorded, left unticked" if dup else "",
             })
             continue
-        if side == "pending":
+        if side.startswith("pending"):
             acct = accounts[0]
             label = (t.get("account") or "").lower()
             for a in accounts:
@@ -163,12 +163,18 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
                     acct = a
             price = float(t.get("price_usd") or 0)
             dup = db.pending_exists(acct["id"], symbol, shares, price)
+            note = "Reserves cash until it fills or you remove it" if side == "pending" else "Sell order: no cash set aside"
+            # A "buy" for exactly the number of shares already held is almost always a sell order
+            held = sum(p["shares_bought"] for p in db.get_positions(symbol, acct["id"]))
+            if side == "pending" and held and abs(held - shares) <= held * 0.001:
+                side = "pending_stop"
+                note = "Matches your whole holding, so read as a sell stop. Change it if that is wrong"
             rows.append({
-                "side": "pending", "symbol": symbol, "account_id": acct["id"], "shares": shares,
+                "side": side, "symbol": symbol, "account_id": acct["id"], "shares": shares,
                 "price_usd": price, "amount_gbp": round(shares * price / live_fx, 2), "fx_rate": round(live_fx, 6),
                 "date": datetime.utcnow().strftime("%Y-%m-%d"), "entry_level": None, "result_gbp": None,
                 "include": not dup,
-                "notes": "Already recorded, left unticked" if dup else "Reserves cash until it fills or you remove it",
+                "notes": "Already recorded, left unticked" if dup else note,
             })
             continue
         fx = t.get("fx_rate")
@@ -229,12 +235,14 @@ def apply_row(r: dict) -> str:
         "buy": lambda: db.position_exists(sym, r["account_id"], r["date"], r["shares"]),
         "sell": lambda: db.closed_trade_exists(sym, r["account_id"], r["date"], r["shares"]),
         "pending": lambda: db.pending_exists(r["account_id"], sym, r["shares"], r["price_usd"]),
-    }[r["side"]]
+    }["pending" if r["side"].startswith("pending") else r["side"]]
     if dup():
         return f"Skipped {r['side']} {sym or ''} {r['date']} £{r['amount_gbp']:,.2f}: already recorded".replace("  ", " ")
-    if r["side"] == "pending":
-        db.add_pending_order(r["account_id"], sym, r["shares"], r["price_usd"])
-        return f"Pending buy: {r['shares']:g} {sym} limit ${r['price_usd']:,.2f} (cash reserved)"
+    if r["side"].startswith("pending"):
+        kind = {"pending": "buy", "pending_stop": "stop", "pending_sell": "sell"}[r["side"]]
+        db.add_pending_order(r["account_id"], sym, r["shares"], r["price_usd"], kind)
+        label = {"buy": "Pending buy", "stop": "Sell stop", "sell": "Sell limit"}[kind]
+        return f"{label}: {r['shares']:g} {sym} at ${r['price_usd']:,.2f}" + (" (cash reserved)" if kind == "buy" else "")
     if r["side"] == "deposit":
         d = db.add_deposit(r["account_id"], r["amount_gbp"], r["date"], "Imported from screenshot")
         return (f"Deposited £{r['amount_gbp']:,.2f} into {d['account_name']}. "

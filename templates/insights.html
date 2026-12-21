@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Insights — VAX DCA{% endblock %}
+{% block content %}
+<style>
+.in-card { background: rgba(255,255,255,.025); border: 1px solid rgba(255,255,255,.09); border-radius: 14px; padding: 1.1rem 1.25rem; height: 100%; }
+.in-title { font-size: .65rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #00d4ff; margin-bottom: .8rem; }
+.in-stat { font-size: 1.4rem; font-weight: 700; line-height: 1.2; }
+.in-sub { font-size: .68rem; color: rgba(255,255,255,.45); }
+.in-bar { height: 8px; border-radius: 8px; background: #00d4ff; min-width: 4px; }
+</style>
+
+<h5 class="fw-bold mb-3">Insights</h5>
+<div class="row g-3">
+
+  <div class="col-12">
+    <div class="in-card">
+      <div class="in-title">What if your stocks fall?</div>
+      <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+        <input type="range" id="wi-drop" min="0" max="50" step="1" value="20" style="flex:1;min-width:220px">
+        <span class="in-stat" id="wi-label" style="min-width:110px">-20%</span>
+      </div>
+      <div class="row g-3">
+        <div class="col-6 col-md-3"><div class="in-stat" id="wi-value">—</div><div class="in-sub" id="wi-change"></div></div>
+        <div class="col-6 col-md-3"><div class="in-stat" id="wi-cash">—</div><div class="in-sub">cash left</div></div>
+        <div class="col-6 col-md-3"><div class="in-stat" id="wi-fills">—</div><div class="in-sub" id="wi-fills-sub">buy orders filled</div></div>
+        <div class="col-6 col-md-3"><div class="in-stat" id="wi-stops">—</div><div class="in-sub" id="wi-stops-sub">stops triggered</div></div>
+      </div>
+      <div class="in-sub mt-2">Assumes every stock you hold or have ordered falls by the same amount, and orders and stops trade at their exact price. A real price gap can fill worse.</div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="in-card">
+      <div class="in-title">Trade scorecard</div>
+      <div class="row g-3">
+        <div class="col-4"><div class="in-stat">{{ score.wins }}/{{ score.trades }}</div><div class="in-sub">closed trades won</div></div>
+        <div class="col-4"><div class="in-stat">{{ "{:+.1f}%".format(score.avg_pct * 100) if score.avg_pct is not none else '—' }}</div><div class="in-sub">average profit per trade</div></div>
+        <div class="col-4"><div class="in-stat">{{ "%.0f"|format(score.avg_days) if score.avg_days else '—' }}</div><div class="in-sub">average days held</div></div>
+        <div class="col-4"><div class="in-stat">{{ "{:+.1f}%".format(score.per_100 * 100) if score.per_100 is not none else '—' }}</div><div class="in-sub">profit per 100 days invested</div></div>
+        <div class="col-4"><div class="in-stat">{{ "£{:+,.0f}".format(score.you) if score.you is not none else '—' }}</div><div class="in-sub">you, since first deposit</div></div>
+        <div class="col-4"><div class="in-stat">{{ "£{:+,.0f}".format(score.market) if score.market is not none else '—' }}</div><div class="in-sub">same money in the S&amp;P 500</div></div>
+      </div>
+      {% if score.you is not none %}
+      <div class="mt-3 small" style="color:{{ '#00ff88' if score.you >= score.market else '#ff8095' }}">
+        You're £{{ "{:,.0f}".format((score.you - score.market)|abs) }} {{ 'ahead of' if score.you >= score.market else 'behind' }} the index.
+      </div>
+      {% endif %}
+      {% if score.trades < 10 %}<div class="in-sub mt-1">Only {{ score.trades }} closed so far: too few to read much into.</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="in-card">
+      <div class="in-title">Risk check</div>
+      {% for s in risk.sectors %}
+      <div class="mb-2">
+        <div class="d-flex justify-content-between small"><span>{{ s.sector }} <span class="text-muted">{{ s.symbols|join(', ') }}</span></span><span>{{ "%.0f"|format(s.share * 100) }}%</span></div>
+        <div class="in-bar" style="width:{{ s.share * 100 }}%"></div>
+      </div>
+      {% else %}<div class="in-sub">No open positions.</div>{% endfor %}
+      {% for n in risk.notes %}<div class="small mt-2" style="color:#ffc107"><i class="bi bi-exclamation-triangle"></i> {{ n }}</div>{% endfor %}
+      {% if risk.results %}
+      <div class="in-title mt-3 mb-1">Next results dates</div>
+      {% for r in risk.results %}
+      <div class="d-flex justify-content-between small">
+        <span>{{ r.symbol }} <span class="text-muted">{{ 'held' if r.held else 'ready' }}</span></span>
+        <span style="color:{{ '#ffc107' if r.days <= 14 else 'rgba(255,255,255,.6)' }}">{{ r.date.strftime('%d %b %Y') }} · {{ r.days }} days</span>
+      </div>
+      {% endfor %}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-12" id="alerts">
+    <div class="in-card">
+      <div class="in-title">Email alerts</div>
+      {% if test_result == 'ok' %}<div class="small mb-2 text-vax">Test email sent to {{ email_to }}. Check junk if it isn't there.</div>
+      {% elif test_result %}<div class="small mb-2 text-danger">{{ test_result }}</div>{% endif %}
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        <span class="small">{% if email_method %}Set up, sending to <b>{{ email_to }}</b>{% else %}<span class="text-danger">Not set up.</span> Add <code>RESEND_API_KEY</code> and <code>ALERT_EMAIL</code> in Railway's variables.{% endif %}</span>
+        <form method="post" action="/alerts/test" class="m-0"><button class="btn btn-sm btn-vax">Send test email</button></form>
+      </div>
+      {% if recent_alerts %}
+      <table class="table table-dark table-sm mt-3 mb-0" style="font-size:.74rem">
+        {% for a in recent_alerts %}
+        <tr><td class="text-muted">{{ (a.sent_at or '')[:16] }}</td><td class="fw-bold">{{ a.symbol }}</td><td>{{ a.message }}</td>
+            <td class="text-end {{ 'text-vax' if a.email_sent else 'text-muted' }}">{{ 'emailed' if a.email_sent else 'not sent' }}</td></tr>
+        {% endfor %}
+      </table>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const data = {{ whatif|tojson }};
+  const slider = document.getElementById('wi-drop');
+  const money = v => `${v < 0 ? '-' : ''}£${Math.abs(v).toLocaleString('en-GB', {maximumFractionDigits: 0})}`;
+  const set = (id, t, c) => { const e = document.getElementById(id); e.textContent = t; if (c !== undefined) e.style.color = c; };
+
+  // Cash and holdings value if every stock falls by `d` (0 to 0.5)
+  function scenario(d) {
+    let cash = data.cash, value = 0, fills = 0, orders = 0, stops = [], filled = [];
+    data.stocks.forEach(s => {
+      const price = s.price * (1 - d);
+      let shares = s.shares;
+      // A stop sells what you hold now; buy orders lower down can still fill afterwards
+      if (s.stop && d > 0 && price <= s.stop && shares) { cash += shares * Math.min(s.stop, s.price) / data.fx; shares = 0; stops.push(s.symbol); }
+      s.buys.forEach(b => {
+        orders++;
+        if (price <= b.limit) { fills++; filled.push(s.symbol); cash -= b.shares * b.limit / data.fx; shares += b.shares; }
+      });
+      value += shares * price / data.fx;
+    });
+    return {cash, total: cash + value, fills, orders, stops, filled};
+  }
+
+  function draw() {
+    const d = slider.value / 100, now = scenario(0), then = scenario(d);
+    const change = then.total - now.total;
+    set('wi-label', `-${slider.value}%`);
+    set('wi-value', money(then.total));
+    set('wi-change', `${change >= 0 ? '+' : ''}${money(change)} against today`, change >= 0 ? '#00ff88' : '#ff8095');
+    set('wi-cash', money(then.cash), then.cash < 0 ? '#ff4466' : '');
+    set('wi-fills', `${then.fills}/${then.orders}`);
+    set('wi-fills-sub', then.filled.length ? `buy orders filled: ${[...new Set(then.filled)].join(', ')}` : 'buy orders filled');
+    set('wi-stops', then.stops.length);
+    set('wi-stops-sub', then.stops.length ? `stops triggered: ${then.stops.join(', ')}` : 'stops triggered');
+  }
+  slider.addEventListener('input', draw);
+  draw();
+})();
+</script>
+{% endblock %}

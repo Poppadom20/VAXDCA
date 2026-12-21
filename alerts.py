@@ -1,6 +1,8 @@
 """Email alert sending via SMTP."""
+import os
 import smtplib
 import logging
+import requests
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from config import SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ALERT_EMAIL
@@ -8,31 +10,60 @@ from config import SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, ALERT_EMAIL
 logger = logging.getLogger(__name__)
 
 
-def send_email(subject: str, body_html: str) -> bool:
-    if not SMTP_USER or not SMTP_PASS:
-        logger.warning("Email not configured — skipping send. Add SMTP_USER/SMTP_PASS to .env")
-        return False
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = SMTP_USER
-        msg["To"] = ALERT_EMAIL
-        msg.attach(MIMEText(body_html, "html"))
+def app_url() -> str:
+    """Public address of the app, for links in emails."""
+    domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
+    return os.getenv("APP_URL") or (f"https://{domain}" if domain else "http://localhost:8001")
 
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT) as server:
-            server.ehlo()
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASS)
-            server.sendmail(SMTP_USER, ALERT_EMAIL, msg.as_string())
+
+def email_method():
+    """'resend' (works on Railway), 'smtp', or None if nothing is set up."""
+    if os.getenv("RESEND_API_KEY", "").strip():
+        return "resend"
+    if SMTP_USER and SMTP_PASS:
+        return "smtp"
+    return None
+
+
+def deliver(subject: str, body_html: str):
+    """Send an email. Returns (sent, error message)."""
+    method = email_method()
+    if method is None:
+        return False, "Email isn't set up. Add RESEND_API_KEY in Railway's variables."
+    try:
+        if method == "resend":
+            # Sent over HTTPS: Railway blocks ordinary email (SMTP) on its smaller plans
+            r = requests.post(
+                "https://api.resend.com/emails", timeout=20,
+                headers={"Authorization": f"Bearer {os.getenv('RESEND_API_KEY', '').strip()}"},
+                json={"from": os.getenv("EMAIL_FROM", "VAX DCA <onboarding@resend.dev>"),
+                      "to": [ALERT_EMAIL], "subject": subject, "html": body_html})
+            if r.status_code >= 300:
+                return False, f"Resend refused it ({r.status_code}): {r.text[:200]}"
+        else:
+            msg = MIMEMultipart("alternative")
+            msg["Subject"] = subject
+            msg["From"] = SMTP_USER
+            msg["To"] = ALERT_EMAIL
+            msg.attach(MIMEText(body_html, "html"))
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as server:
+                server.ehlo()
+                server.starttls()
+                server.login(SMTP_USER, SMTP_PASS)
+                server.sendmail(SMTP_USER, ALERT_EMAIL, msg.as_string())
         logger.info(f"Email sent: {subject}")
-        return True
+        return True, ""
     except Exception as e:
         logger.error(f"Email failed: {e}")
-        return False
+        return False, str(e)[:200]
+
+
+def send_email(subject: str, body_html: str) -> bool:
+    return deliver(subject, body_html)[0]
 
 
 def _stock_link(symbol: str) -> str:
-    return f'<a href="http://localhost:8001/position/{symbol}" style="color:#00ff88">{symbol}</a>'
+    return f'<a href="{app_url()}/position/{symbol}" style="color:#00ff88">{symbol}</a>'
 
 
 def send_approaching_alert(symbol: str, name: str, drop_pct: float,
@@ -54,7 +85,7 @@ def send_approaching_alert(symbol: str, name: str, drop_pct: float,
             <td style="padding:6px">${current_price:.2f}</td></tr>
       </table>
       <p style="margin-top:16px">
-        <a href="http://localhost:8001/position/{symbol}"
+        <a href="{app_url()}/position/{symbol}"
            style="background:#f0a500;color:#000;padding:8px 16px;text-decoration:none;border-radius:4px">
           View Calculator →
         </a>
@@ -86,7 +117,7 @@ def send_ready_alert(symbol: str, name: str, drop_pct: float,
             <td style="padding:6px">${current_price:.2f}</td></tr>
       </table>
       <p style="margin-top:16px">
-        <a href="http://localhost:8001/position/{symbol}"
+        <a href="{app_url()}/position/{symbol}"
            style="background:#00ff88;color:#000;padding:8px 16px;text-decoration:none;border-radius:4px;font-weight:bold">
           View Entry Plan →
         </a>
@@ -115,7 +146,7 @@ def send_exit_alert(symbol: str, name: str, pct_label: str,
             <td style="padding:6px">${avg_price:.4f}</td></tr>
       </table>
       <p style="margin-top:16px">
-        <a href="http://localhost:8001/position/{symbol}"
+        <a href="{app_url()}/position/{symbol}"
            style="background:#00aaff;color:#000;padding:8px 16px;text-decoration:none;border-radius:4px">
           View Position →
         </a>

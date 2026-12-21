@@ -136,6 +136,43 @@
   </div>
 </div>
 
+{# ── Today: what needs doing ─────────────────────────────────────────── #}
+<style>
+.today { border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: .9rem 1.1rem; margin-bottom: 1.5rem; background: rgba(255,255,255,.02); }
+.today-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .6rem; }
+.today-item { --c: 148,163,184; display: flex; gap: .7rem; align-items: flex-start; padding: .6rem .8rem; border-radius: 10px;
+  border: 1px solid rgba(var(--c),.35); background: rgba(var(--c),.08); text-decoration: none; color: #e8ecf0; }
+.today-item:hover { background: rgba(var(--c),.16); color: #fff; }
+.today-item i { color: rgb(var(--c)); font-size: 1.05rem; }
+.today-item b { display: block; font-size: .82rem; }
+.today-item small { display: block; font-size: .7rem; color: rgba(255,255,255,.5); }
+.t-stop { --c: 255,120,140; } .t-sell { --c: 74,222,128; } .t-cancel { --c: 255,145,0; } .t-ready { --c: 0,212,255; } .t-results { --c: 167,139,250; }
+.today-empty { font-size: .8rem; color: rgba(255,255,255,.45); }
+.ladder { position: relative; height: 82px; margin: .9rem 1.6rem 0; }
+.ladder-line { position: absolute; left: 0; right: 0; top: 24px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.1); }
+.ladder .pin { position: absolute; top: 0; width: 0; }
+.ladder .pin i { position: absolute; top: 19px; left: -6px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); background: #0b111c; }
+.ladder .lv.filled i { background: #00d4ff; border-color: #00d4ff; }
+.ladder .lv.order i { border-color: #ffc107; background: rgba(255,193,7,.45); }
+.ladder .avg i { border-color: #fff; background: #fff; width: 4px; left: -2px; border-radius: 2px; top: 16px; height: 19px; }
+.ladder .target i { border-color: #00ff88; }
+.ladder .stop i { border-color: #ff4466; background: #ff4466; border-radius: 2px; }
+.ladder .now i { border-color: #a78bfa; background: #a78bfa; box-shadow: 0 0 10px #a78bfa; width: 14px; height: 14px; left: -7px; top: 18px; }
+.ladder span { position: absolute; transform: translateX(-50%); font-size: .58rem; line-height: 1.25; text-align: center; white-space: nowrap; color: rgba(255,255,255,.5); }
+.ladder .top { top: 0; } .ladder .bottom { top: 36px; } .ladder .bottom.r1 { top: 60px; }
+.ladder .now span { color: #a78bfa; font-weight: 700; }
+.ladder-key { display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-size: .62rem; margin-top: .5rem; color: rgba(255,255,255,.35); }
+.ladder-key .filled { color: #00d4ff; } .ladder-key .order { color: #ffc107; } .ladder-key .stopk { color: #ff8095; }
+</style>
+<div class="today">
+  <div class="d-flex align-items-center gap-2 mb-2">
+    <i class="bi bi-check2-square" style="color:#00ff88"></i>
+    <span class="fw-bold">Today</span>
+    <span class="ms-auto small" style="color:rgba(255,255,255,.4)" id="today-sub"></span>
+  </div>
+  <div class="today-grid" id="today-list"><div class="today-empty">Checking your positions…</div></div>
+</div>
+
 <div class="row g-4">
 
   {# ── LEFT: Live Positions ─────────────────────────────────────────────── #}
@@ -155,6 +192,7 @@
       {% set avg = pos.avg_price_usd %}
       <div class="pos-card"
            data-sym="{{ pos.symbol }}"
+           data-account="{{ pos.account_id }}"
            data-avg="{{ avg or 0 }}"
            data-gbp="{{ pos.total_gbp_invested or 0 }}"
            data-shares="{{ pos.total_shares or 0 }}"
@@ -294,6 +332,7 @@
 {% block extra_js %}
 <link rel="stylesheet" href="/static/css/dashboard-fx.css?v=1">
 <script src="/static/js/dashboard-fx.js?v=1"></script>
+<script src="/static/js/today.js?v=2"></script>
 <script>
 (function () {
   'use strict';

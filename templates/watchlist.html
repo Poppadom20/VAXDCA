@@ -21,6 +21,38 @@
   </div>
 </div>
 
+{% if heat %}
+<style>
+.heat { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.heat a { --c: 100,116,139; display: block; text-align: center; text-decoration: none; color: #e8ecf0; padding: .45rem .3rem;
+  border-radius: 10px; background: rgba(var(--c),.18); border: 1px solid rgba(var(--c),.45); transition: transform .15s; }
+.heat a:hover { transform: translateY(-2px); color: #fff; }
+.heat b { display: block; font-size: .8rem; } .heat small { display: block; font-size: .6rem; color: rgba(255,255,255,.55); }
+.heat .ready { --c: 0,230,118; background: rgba(var(--c),.32); box-shadow: 0 0 14px rgba(var(--c),.3); }
+.heat .near { --c: 255,193,7; } .heat .mid { --c: 255,112,67; } .heat .far { --c: 90,110,145; }
+.heat .held { outline: 2px solid #a78bfa; outline-offset: -2px; }
+.heat-key span { margin-right: .8rem; white-space: nowrap; }
+.heat-key i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 4px; }
+</style>
+<div class="card mb-3"><div class="card-body py-3 px-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+    <span class="fw-bold">How close to ready</span>
+    <span class="heat-key small text-muted">
+      <span><i style="background:#00e676"></i>ready</span><span><i style="background:#ffc107"></i>within 5 points</span>
+      <span><i style="background:#ff7043"></i>5 to 10</span><span><i style="background:#5a6e91"></i>further</span>
+      <span><i style="border:2px solid #a78bfa"></i>you hold it</span>
+    </span>
+  </div>
+  <div class="heat">
+    {% for h in heat %}
+    <a href="/position/{{ h.symbol }}" class="{{ h.band }}{{ ' held' if h.held }}" title="Down {{ '%.1f'|format(h.drop * 100) }}% from its high">
+      <b>{{ h.symbol }}</b><small>{{ 'ready' if h.gap <= 0 else '%.1f pts to go'|format(h.gap * 100) }}</small>
+    </a>
+    {% endfor %}
+  </div>
+</div></div>
+{% endif %}
+
 <!-- Sector diversity panel -->
 {% if sector_counts %}
 {% set total = items|length %}
