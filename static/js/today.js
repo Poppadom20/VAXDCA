@@ -56,6 +56,16 @@
     const milestone = `
       <div class="exit-next">When a day closes at <b>${usd(h.target)}</b>, ${h.stop_order ? 'move your stop to' : 'set a stop at'} <b>${usd(h.next_stop)}</b></div>`;
 
+    const r = h.rebound, pc = v => `${Math.round(v * 100)}%`;
+    const history = r ? `
+      <div class="exit-head mt-3"><span>Rises from the low · last 5 years</span><span>${r.count} past fall${r.count === 1 ? '' : 's'}</span></div>
+      <div class="rises">
+        <div><span>Smallest</span><b>+${pc(r.low_rise)}</b></div>
+        <div class="mid"><span>Typical</span><b>+${pc(r.typical)}</b></div>
+        <div><span>Biggest</span><b>+${pc(r.high_rise)}</b></div>
+      </div>
+      ${r.reach ? `<div class="rise-note">This fall's low so far is <b>${usd(r.low)}</b>. A typical rise from there reaches <b>${usd(r.reach)}</b>, ${r.reach_on_avg >= 0 ? `${pc(r.reach_on_avg)} above` : `${pc(-r.reach_on_avg)} below`} your average.</div>` : ''}` : '';
+
     const steps = h.levels.length ? `
       <div class="exit-head mt-3"><span>Entry plan · ${h.calc}%</span><span>high ${usd(h.mrh)}</span></div>
       <div class="steps" style="grid-template-columns:repeat(${h.levels.length > 4 ? 3 : h.levels.length}, 1fr)">
@@ -63,7 +73,7 @@
           <span class="lvl">-${l.level}%</span><b>${usd(l.price)}</b>
           <span class="st"><i class="bi ${state[l.state][0]}"></i> ${state[l.state][1]}</span></div>`).join('')}
       </div>` : '';
-    return exit + milestone + steps;
+    return exit + milestone + history + steps;
   }
 
   async function load() {

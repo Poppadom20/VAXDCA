@@ -77,6 +77,29 @@ def find_historical_troughs(prices_or_df) -> List[dict]:
     return results
 
 
+def find_rises_after_falls(df: pd.DataFrame, pullback: float = 0.20) -> List[dict]:
+    """
+    For each past fall, how far the price rose from its low before it next
+    dropped `pullback` from a high. A rise still running is marked ongoing.
+    """
+    highs, lows = df["High"].values.astype(float), df["Low"].values.astype(float)
+    out, seen = [], set()
+    for t in find_historical_troughs(df):
+        if t["trough_date"] in seen:
+            continue
+        seen.add(t["trough_date"])
+        start = df.index.get_loc(t["trough_date"])
+        top, ongoing = t["trough_price"], True
+        for i in range(start + 1, len(df)):
+            if lows[i] <= top * (1 - pullback):
+                ongoing = False
+                break
+            top = max(top, highs[i])
+        out.append({"date": t["trough_date"], "fall_pct": t["drop_pct"],
+                    "rise_pct": top / t["trough_price"] - 1, "ongoing": ongoing})
+    return out
+
+
 # A fall is set aside as an outlier only if it is both old and far beyond the rest.
 OUTLIER_MIN_AGE_YEARS = 3
 OUTLIER_MIN_GAP = 0.15

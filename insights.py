@@ -5,6 +5,7 @@ import logging
 import time
 from datetime import date, datetime, timedelta
 
+import analysis
 import database as db
 import fetcher
 from config import CALCULATORS
@@ -90,6 +91,25 @@ def next_milestone(avg: float, closes: list, stop_order=None):
     return pct, avg * (1 + pct / 100), stop_at(avg, pct)
 
 
+def rebound(symbol: str, mrh, avg: float):
+    """What the last five years' recoveries suggest for the current fall."""
+    df = fetcher.fetch_price_history(symbol)
+    if df is None or len(df) < 60:
+        return None
+    done = sorted(r["rise_pct"] for r in analysis.find_rises_after_falls(df) if not r["ongoing"])
+    if not done:
+        return None
+    mid = len(done) // 2
+    typical = done[mid] if len(done) % 2 else (done[mid - 1] + done[mid]) / 2
+    out = {"count": len(done), "low_rise": done[0], "typical": typical, "high_rise": done[-1]}
+    # This fall's low: the lowest price since the high the plan is built on
+    at_high = df.index[df["High"] >= mrh * 0.998] if mrh else []
+    if len(at_high):
+        low = float(df.loc[at_high[-1]:, "Low"].min())
+        out.update(low=low, reach=low * (1 + typical), reach_on_avg=low * (1 + typical) / avg - 1)
+    return out
+
+
 def money() -> dict:
     accounts = db.get_accounts()
     with_dep = [a for a in accounts if db.get_deposits(a["id"])]
@@ -149,6 +169,7 @@ def holdings() -> list:
                 "target": round(milestone, 2), "target_pct": pct, "next_stop": round(new_stop, 2),
                 "stop_order": stop_order, "stop_suggested": round(stop, 2) if stop else None,
                 "buy_orders": [o for o in mine if o["order_type"] == "buy"],
+                "rebound": rebound(sym, mrh, avg),
             })
     return out
 
