@@ -115,9 +115,13 @@ def holdings() -> list:
             mine = [o for o in orders if o["symbol"] == sym and o["account_id"] == acc["id"]]
             levels = []
             if mrh and calc in CALCULATORS:
-                for lv in CALCULATORS[calc]["entries"]:
+                plan = CALCULATORS[calc]["entries"]
+                # Place each buy on the level nearest the price actually paid: the level
+                # label saved with it can date from an older high or calculator
+                bought = {min(plan, key=lambda x: abs(mrh * (1 + x) - p["entry_price_usd"])) for p in entries}
+                for lv in plan:
                     px = mrh * (1 + lv)
-                    filled = any(abs((p["entry_level"] or 0) - lv) < 0.005 for p in entries)
+                    filled = lv in bought
                     pending = any(o["order_type"] == "buy" and abs(o["limit_price_usd"] / px - 1) < 0.015 for o in mine)
                     levels.append({"level": int(round(-lv * 100)), "price": round(px, 2),
                                    "state": "filled" if filled else "order" if pending else "open"})
