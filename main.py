@@ -337,7 +337,11 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
         raise HTTPException(status_code=404, detail=f"{symbol} not found")
 
     if not item:
-        item = {"symbol": symbol, "name": stock.get("name", symbol), "signal_status": "no_mrh"}
+        # Not on the watchlist (e.g. opened from the screener's Watch list): the template
+        # still reads every watchlist field, so give each one an explicit empty value.
+        item = dict.fromkeys(("mrh_price", "mrh_date", "current_price", "current_drop_pct", "calculator_pct",
+                              "num_troughs_found", "avg_historical_drop", "trough_confidence"))
+        item.update(symbol=symbol, name=stock.get("name", symbol), signal_status="no_mrh")
 
     fx = fetcher.get_gbp_usd()
     per_stock_gbp = _per_stock_gbp(active_account)
