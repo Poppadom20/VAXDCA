@@ -142,6 +142,7 @@ async def dashboard(request: Request):
         "num_closed": len(closed),
         "num_wins": sum(1 for t in closed if t["profit_gbp"] > 0),
         "capital_gbp": capital_gbp,
+        "deposit_list": [[d["deposit_date"][:10], d["amount_gbp"]] for a in accounts for d in db.get_deposits(a["id"])],
         "interest_gbp": interest_gbp,
         "pending_orders": [{"shares": o["shares"], "limit": o["limit_price_usd"]} for o in db.get_pending_orders()],
         "all_positions": all_positions,
@@ -1134,14 +1135,6 @@ async def api_chart(symbol: str, period: str = Query(default="1y")):
 def performance_page(request: Request, refresh: int = 0):
     import performance
     return templates.TemplateResponse(request, "performance.html", {"perf": performance.build(force=bool(refresh))})
-
-
-@app.get("/api/growth")
-def api_growth():
-    """Deposit-by-deposit growth for the dashboard (sync: price history can be slow)."""
-    import performance
-    perf = performance.build()
-    return {"stages": perf.get("stages", [])}
 
 
 @app.get("/api/portfolio")
