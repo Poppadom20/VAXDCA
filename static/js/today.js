@@ -56,15 +56,17 @@
     const milestone = `
       <div class="exit-next">When a day closes at <b>${usd(h.target)}</b>, ${h.stop_order ? 'move your stop to' : 'set a stop at'} <b>${usd(h.next_stop)}</b></div>`;
 
-    const r = h.rebound, pc = v => `${Math.round(v * 100)}%`;
-    const history = r ? `
-      <div class="exit-head mt-3"><span>Rises from the low · last 5 years</span><span>${r.count} past fall${r.count === 1 ? '' : 's'}</span></div>
-      <div class="rises">
-        <div><span>Smallest</span><b>+${pc(r.low_rise)}</b></div>
-        <div class="mid"><span>Typical</span><b>+${pc(r.typical)}</b></div>
-        <div><span>Biggest</span><b>+${pc(r.high_rise)}</b></div>
-      </div>
-      ${r.reach ? `<div class="rise-note">This fall's low so far is <b>${usd(r.low)}</b>. A typical rise from there reaches <b>${usd(r.reach)}</b>, ${r.reach_on_avg >= 0 ? `${pc(r.reach_on_avg)} above` : `${pc(-r.reach_on_avg)} below`} your average.</div>` : ''}` : '';
+    // Where this run could get to: past rises applied to this fall's low
+    const r = h.rebound;
+    const run = (label, rise, cls) => {
+      const p = r.low * (1 + rise), passed = h.price >= p;
+      return `<div class="${cls}"><span>${label}</span><b>${usd(p)}</b>
+        <span>${passed ? 'already passed' : `${Math.round((p / h.price - 1) * 100)}% above now`}</span></div>`;
+    };
+    const history = r && r.low ? `
+      <div class="exit-head mt-3"><span>Where this run could reach</span><span>${r.count} past rise${r.count === 1 ? '' : 's'}, 5 years</span></div>
+      <div class="rises">${run('Smallest', r.low_rise, '')}${run('Typical', r.typical, 'mid')}${run('Biggest', r.high_rise, '')}</div>
+      <div class="rise-note">Past rises applied to this fall's low of <b>${usd(r.low)}</b>. A guide, not a forecast.</div>` : '';
 
     const steps = h.levels.length ? `
       <div class="exit-head mt-3"><span>Entry plan · ${h.calc}%</span><span>high ${usd(h.mrh)}</span></div>
