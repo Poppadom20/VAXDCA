@@ -1,0 +1,57 @@
+/* Dashboard animations (artwork sits top-right, behind the pointer, never over the figures) */
+.hero { position: relative; overflow: hidden; }
+.fx-art { position: absolute; top: 14px; right: 16px; width: 64px; height: 48px; pointer-events: none;
+  color: rgb(var(--c)); opacity: .7; display: flex; align-items: center; justify-content: center; }
+.tile:hover .fx-art { opacity: 1; }
+.fx-in { animation: fx-in .55s cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes fx-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+.fx-up { animation: fx-up 1.4s ease-out; }
+.fx-down { animation: fx-down 1.4s ease-out; }
+@keyframes fx-up { 20% { text-shadow: 0 0 18px #00ff88; filter: brightness(1.35); } }
+@keyframes fx-down { 20% { text-shadow: 0 0 18px #ff4466; filter: brightness(1.35); } }
+
+.a-coin { animation: coin 2.4s ease-in infinite; }
+@keyframes coin { 0% { transform: translateY(-6px); opacity: 0; } 25% { opacity: 1; } 65% { transform: translateY(10px); opacity: 1; } 75%, 100% { transform: translateY(12px); opacity: 0; } }
+.a-float { animation: float 3.2s ease-in-out infinite; }
+.a-float2 { animation: float 3.2s ease-in-out -1.6s infinite; }
+@keyframes float { 50% { transform: translateY(-4px); } }
+.a-bar { stroke-width: 6; transform-origin: 50% 42px; transform-box: view-box; animation: bar 2.8s ease-in-out infinite; }
+@keyframes bar { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
+.a-spark { transform-box: fill-box; transform-origin: center; animation: spark 2s ease-in-out infinite; }
+@keyframes spark { 0%, 100% { transform: scale(0); opacity: 0; } 50% { transform: scale(1); opacity: 1; } }
+.a-draw { stroke-dasharray: 100; animation: draw 3.2s ease-in-out infinite; }
+@keyframes draw { 0% { stroke-dashoffset: 100; } 60%, 90% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+.a-blip { animation: blip 3.2s ease-out infinite; }
+@keyframes blip { 0%, 55% { opacity: 0; } 62%, 90% { opacity: 1; } 100% { opacity: 0; } }
+.a-pct { position: absolute; bottom: 0; font-size: 1.05rem; opacity: 0; animation: rise 2.7s ease-out infinite; }
+@keyframes rise { 0% { transform: translateY(6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
+.a-slots { display: flex; gap: 5px; }
+.a-slots i { width: 10px; height: 26px; border-radius: 4px; border: 1.5px solid currentColor; opacity: .45; }
+.a-slots i.on { background: currentColor; opacity: 1; animation: slot 2.2s ease-in-out infinite; }
+@keyframes slot { 50% { box-shadow: 0 0 12px currentColor; transform: scaleY(1.15); } }
+.a-radar { position: relative; width: 46px; height: 46px; border-radius: 50%; border: 1.5px solid currentColor; overflow: hidden;
+  background: radial-gradient(circle, currentColor 2px, transparent 3px),
+              radial-gradient(circle, transparent 11px, rgba(255,193,7,.35) 12px, transparent 13px); }
+.a-radar i { position: absolute; inset: 0; border-radius: 50%; animation: spin 2.6s linear infinite;
+  background: conic-gradient(from 0deg, transparent 0 270deg, rgba(255,193,7,.75) 360deg); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.a-buy { animation: nudge-up 1.8s ease-in-out infinite; }
+.a-sell { animation: nudge-up 1.8s ease-in-out -.9s infinite reverse; }
+@keyframes nudge-up { 50% { transform: translateY(-5px); opacity: .45; } }
+.a-fx { position: relative; width: 46px; height: 46px; display: block; }
+.a-fx .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px dashed currentColor; animation: spin 9s linear infinite; }
+.a-fx b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; animation: swap 4s ease-in-out infinite; }
+.a-fx b:last-child { animation-delay: -2s; }
+@keyframes swap { 0%, 40% { opacity: 1; transform: none; } 50%, 90% { opacity: 0; transform: rotateY(90deg); } 100% { opacity: 1; transform: none; } }
+
+.hero > span { position: relative; z-index: 1; }
+.hero-line { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 25%; pointer-events: none; }
+.hero-line .area { fill: rgba(167,139,250,.09); }
+.hero-line .line { fill: none; stroke: rgba(167,139,250,.75); stroke-width: 2; stroke-dasharray: 100; animation: hero-draw 6s ease-in-out infinite; }
+@keyframes hero-draw { 0% { stroke-dashoffset: 100; } 45%, 90% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+
+@media (max-width: 575px) { .fx-art { transform: scale(.7); transform-origin: top right; } }
+@media (prefers-reduced-motion: reduce) {
+  .fx-art *, .hero-line * { animation: none !important; }
+  .a-pct { opacity: .8; }
+}

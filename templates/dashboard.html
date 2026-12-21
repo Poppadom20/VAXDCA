@@ -292,6 +292,8 @@
 {% endblock %}
 
 {% block extra_js %}
+<link rel="stylesheet" href="/static/css/dashboard-fx.css?v=1">
+<script src="/static/js/dashboard-fx.js?v=1"></script>
 <script>
 (function () {
   'use strict';
@@ -369,7 +371,7 @@
     const fmt = v => `${v < 0 ? '-' : ''}£${Math.abs(v).toLocaleString('en-GB', {maximumFractionDigits: 0})}`;
     const sgn = v => (v >= 0 ? '+' : '') + fmt(v);
     const colour = v => v >= 0 ? '#00ff88' : '#ff4466';
-    const set = (id, text, col) => { const e = document.getElementById(id); if (e) { e.textContent = text; if (col) e.style.color = col; } };
+    const set = (id, text, col) => { const e = document.getElementById(id); if (e) { window.vaxSet ? vaxSet(e, text) : (e.textContent = text); if (col) e.style.color = col; } };
     set('pf-value', fmt(total));
     set('pf-deposited', fmt(deposited));
     const pendingOrders = {{ pending_orders|tojson }};
