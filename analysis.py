@@ -77,22 +77,40 @@ def find_historical_troughs(prices_or_df) -> List[dict]:
     return results
 
 
+# A fall is set aside as an outlier only if it is both old and far beyond the rest.
+OUTLIER_MIN_AGE_YEARS = 3
+OUTLIER_MIN_GAP = 0.15
+
+
 def _bucket_drop_to_calculator(drop_pct: float) -> int:
     """
-    Map a maximum drop to the calculator that covers it with a 5pp safety buffer.
-    The calculator level must exceed the drop by at least 5 percentage points,
-    so the deepest entries still have headroom. E.g. 35% → 40%, 45% → 50%.
+    Map a fall to the smallest calculator that reaches it: over 40% and up to
+    50% is a 50% calculator, and so on.
     """
-    if drop_pct <= 0.35:
+    if drop_pct <= 0.40:
         return 40
-    elif drop_pct <= 0.45:
+    elif drop_pct <= 0.50:
         return 50
-    elif drop_pct <= 0.65:
+    elif drop_pct <= 0.70:
         return 70
-    elif drop_pct <= 0.75:
+    elif drop_pct <= 0.80:
         return 80
     else:
         return 90
+
+
+def _sizing_drop(troughs: list, latest_date) -> float:
+    """
+    The fall the calculator must cover: the deepest one, unless that is a clear
+    one-off from long ago, in which case the next deepest.
+    """
+    ranked = sorted(troughs, key=lambda t: t["drop_pct"], reverse=True)
+    if len(ranked) >= 4:
+        worst, second = ranked[0], ranked[1]
+        old = worst["trough_date"] < latest_date - pd.DateOffset(years=OUTLIER_MIN_AGE_YEARS)
+        if old and worst["drop_pct"] - second["drop_pct"] >= OUTLIER_MIN_GAP:
+            return float(second["drop_pct"])
+    return float(ranked[0]["drop_pct"])
 
 
 def determine_calculator_type(prices_or_df) -> dict:
@@ -115,11 +133,7 @@ def determine_calculator_type(prices_or_df) -> dict:
     avg_drop = float(np.mean(drops))
     max_drop = float(np.max(drops))
 
-    # Cover every fall except a single one-off: deeper falls that have happened
-    # before must fit inside the calculator, but one outlier does not push it up.
-    # With fewer than four falls there is too little history to set any aside.
-    ranked = sorted(drops, reverse=True)
-    most_common_calc = _bucket_drop_to_calculator(ranked[1] if len(ranked) >= 4 else ranked[0])
+    most_common_calc = _bucket_drop_to_calculator(_sizing_drop(troughs, prices_or_df.index[-1]))
 
     if len(troughs) >= 4:
         confidence = "high"
