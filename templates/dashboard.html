@@ -148,21 +148,30 @@
 .today-item small { display: block; font-size: .7rem; color: rgba(255,255,255,.5); }
 .t-stop { --c: 255,120,140; } .t-sell { --c: 74,222,128; } .t-cancel { --c: 255,145,0; } .t-ready { --c: 0,212,255; } .t-results { --c: 167,139,250; }
 .today-empty { font-size: .8rem; color: rgba(255,255,255,.45); }
-.ladder { position: relative; height: 82px; margin: .9rem 1.6rem 0; }
-.ladder-line { position: absolute; left: 0; right: 0; top: 24px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.1); }
-.ladder .pin { position: absolute; top: 0; width: 0; }
-.ladder .pin i { position: absolute; top: 19px; left: -6px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); background: #0b111c; }
-.ladder .lv.filled i { background: #00d4ff; border-color: #00d4ff; }
-.ladder .lv.order i { border-color: #ffc107; background: rgba(255,193,7,.45); }
-.ladder .avg i { border-color: #fff; background: #fff; width: 4px; left: -2px; border-radius: 2px; top: 16px; height: 19px; }
-.ladder .target i { border-color: #00ff88; }
-.ladder .stop i { border-color: #ff4466; background: #ff4466; border-radius: 2px; }
-.ladder .now i { border-color: #a78bfa; background: #a78bfa; box-shadow: 0 0 10px #a78bfa; width: 14px; height: 14px; left: -7px; top: 18px; }
-.ladder span { position: absolute; transform: translateX(-50%); font-size: .58rem; line-height: 1.25; text-align: center; white-space: nowrap; color: rgba(255,255,255,.5); }
-.ladder .top { top: 0; } .ladder .bottom { top: 36px; } .ladder .bottom.r1 { top: 60px; }
-.ladder .now span { color: #a78bfa; font-weight: 700; }
-.ladder-key { display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-size: .62rem; margin-top: .5rem; color: rgba(255,255,255,.35); }
-.ladder-key .filled { color: #00d4ff; } .ladder-key .order { color: #ffc107; } .ladder-key .stopk { color: #ff8095; }
+.ladder-box { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid rgba(255,255,255,.07); }
+.exit-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .55rem; }
+.exit-head > span { font-size: .6rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.35); }
+.exit-head b { font-size: .78rem; } .exit-head b.up { color: #00ff88; } .exit-head b.down { color: #ff8095; }
+.exit-track { position: relative; height: 8px; border-radius: 8px; background: rgba(255,255,255,.08); margin: 0 7px; }
+.exit-fill { position: absolute; top: 0; bottom: 0; border-radius: 8px; }
+.exit-fill.up { background: linear-gradient(90deg, rgba(0,255,136,.25), #00ff88); }
+.exit-fill.down { background: linear-gradient(90deg, #ff4466, rgba(255,68,102,.25)); }
+.exit-tick { position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1.5px; border-radius: 2px; }
+.exit-tick.avg, .k.avg { background: #fff; } .exit-tick.stop, .k.stop { background: #ff4466; }
+.exit-tick.target, .k.target { background: #00ff88; box-shadow: 0 0 6px rgba(0,255,136,.6); }
+.exit-now { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: #a78bfa; border: 2px solid #fff; box-shadow: 0 0 10px #a78bfa; }
+.exit-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-top: .6rem; font-size: .68rem; color: rgba(255,255,255,.45); }
+.exit-legend b { color: rgba(255,255,255,.85); } .exit-legend .suggest, .exit-legend .suggest b { color: #ff8095; }
+.k { display: inline-block; width: 3px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.steps { display: grid; gap: 6px; }
+.step { --c: 148,163,184; text-align: center; padding: .45rem .25rem; border-radius: 10px;
+  border: 1px solid rgba(var(--c),.22); background: rgba(var(--c),.05); }
+.step.filled { --c: 0,212,255; } .step.order { --c: 255,193,7; }
+.step.filled, .step.order { border-color: rgba(var(--c),.5); background: rgba(var(--c),.12); }
+.step span { display: block; font-size: .62rem; color: rgba(255,255,255,.45); }
+.step b { display: block; font-size: .86rem; color: #e8ecf0; margin: 1px 0; }
+.step.filled .st, .step.order .st { color: rgb(var(--c)); font-weight: 700; }
 </style>
 <div class="today">
   <div class="d-flex align-items-center gap-2 mb-2">
@@ -332,7 +341,7 @@
 {% block extra_js %}
 <link rel="stylesheet" href="/static/css/dashboard-fx.css?v=1">
 <script src="/static/js/dashboard-fx.js?v=1"></script>
-<script src="/static/js/today.js?v=2"></script>
+<script src="/static/js/today.js?v=4"></script>
 <script>
 (function () {
   'use strict';

@@ -23,31 +23,44 @@
       </a>`).join('');
   }
 
+  // Bottom of a position card: progress towards the +10% price, then the entry steps
   function ladder(h) {
-    const marks = h.levels.map(l => ({p: l.price, cls: 'lv ' + l.state, top: `-${l.level}%`}));
-    marks.push({p: h.avg, cls: 'avg', bottom: 'avg'});
-    marks.push({p: h.target, cls: 'target', bottom: '+10%'});
-    if (h.stop_order) marks.push({p: h.stop_order, cls: 'stop', bottom: 'stop'});
-    marks.push({p: h.price, cls: 'now', bottom: 'now'});
-    const prices = marks.map(m => m.p);
-    const lo = Math.min(...prices) * 0.98, hi = Math.max(...prices) * 1.02;
-    const at = p => ((p - lo) / (hi - lo) * 100).toFixed(2);
-    // Labels under the line drop to a second row when two would overlap
-    const below = marks.filter(m => m.bottom).sort((a, b) => a.p - b.p);
-    let last = [-99, -99];
-    below.forEach(m => {
-      const x = +at(m.p), row = x - last[0] >= 11 ? 0 : 1;
-      m.row = row; last[row] = x;
-    });
-    const state = {filled: 'bought', order: 'order placed', open: 'no order yet'};
-    return `<div class="ladder">
-      <div class="ladder-line"></div>
-      ${marks.map(m => `<div class="pin ${m.cls}" style="left:${at(m.p)}%" title="${usd(m.p)}">
-        ${m.top ? `<span class="top">${m.top}</span>` : ''}<i></i>
-        ${m.bottom ? `<span class="bottom r${m.row}">${m.bottom}<br>${usd(m.p)}</span>` : ''}</div>`).join('')}
-    </div>
-    <div class="ladder-key">${h.levels.map(l => `<span class="${l.state}">-${l.level}% ${usd(l.price)} · ${state[l.state]}</span>`).join('')}
-      ${h.stop_suggested ? `<span class="stopk">suggested stop ${usd(h.stop_suggested)}</span>` : ''}</div>`;
+    const floor = h.stop_order || h.avg;
+    const lo = Math.min(floor, h.avg, h.price), hi = Math.max(h.target, h.price);
+    const at = p => Math.max(0, Math.min(100, (p - lo) / (hi - lo || 1) * 100));
+    const hit = h.price >= h.target;
+    const under = h.price < h.avg;
+    const toGo = (h.target / h.price - 1) * 100;
+    const headline = hit ? '+10% price reached'
+      : under ? `${((1 - h.price / h.avg) * 100).toFixed(1)}% below your average`
+      : `${toGo.toFixed(1)}% to go to +10%`;
+    const from = Math.min(at(h.avg), at(h.price)), to = Math.max(at(h.avg), at(h.price));
+    const state = {filled: ['bi-check-circle-fill', 'Bought'], order: ['bi-clock-fill', 'Order placed'], open: ['bi-circle', 'No order']};
+
+    const exit = `
+      <div class="exit-head"><span>Way to target</span><b class="${under ? 'down' : 'up'}">${headline}</b></div>
+      <div class="exit-track">
+        <div class="exit-fill ${under ? 'down' : 'up'}" style="left:${from}%;width:${to - from}%"></div>
+        <span class="exit-tick avg" style="left:${at(h.avg)}%" title="Average ${usd(h.avg)}"></span>
+        ${h.stop_order ? `<span class="exit-tick stop" style="left:${at(h.stop_order)}%" title="Stop ${usd(h.stop_order)}"></span>` : ''}
+        <span class="exit-tick target" style="left:${at(h.target)}%" title="Target ${usd(h.target)}"></span>
+        <span class="exit-now" style="left:${at(h.price)}%" title="Now ${usd(h.price)}"></span>
+      </div>
+      <div class="exit-legend">
+        <span><i class="k avg"></i>Average <b>${usd(h.avg)}</b></span>
+        ${h.stop_order ? `<span><i class="k stop"></i>Stop <b>${usd(h.stop_order)}</b></span>`
+          : h.stop_suggested ? `<span class="suggest"><i class="k stop"></i>Set a stop at <b>${usd(h.stop_suggested)}</b></span>` : ''}
+        <span class="ms-auto"><i class="k target"></i>Target <b>${usd(h.target)}</b></span>
+      </div>`;
+
+    const steps = h.levels.length ? `
+      <div class="exit-head mt-3"><span>Entry plan · ${h.calc}%</span><span>high ${usd(h.mrh)}</span></div>
+      <div class="steps" style="grid-template-columns:repeat(${h.levels.length > 4 ? 3 : h.levels.length}, 1fr)">
+        ${h.levels.map(l => `<div class="step ${l.state}">
+          <span class="lvl">-${l.level}%</span><b>${usd(l.price)}</b>
+          <span class="st"><i class="bi ${state[l.state][0]}"></i> ${state[l.state][1]}</span></div>`).join('')}
+      </div>` : '';
+    return exit + steps;
   }
 
   async function load() {
