@@ -65,7 +65,7 @@
     };
     const history = r && r.low ? `
       <div class="exit-head mt-3"><span>Where this run could reach</span><span>${r.count} past rise${r.count === 1 ? '' : 's'}, 5 years</span></div>
-      <div class="rises">${run('Smallest', r.low_rise, '')}${run('Typical', r.typical, 'mid')}${run('Biggest', r.high_rise, '')}</div>
+      <div class="rises">${run('Smallest', r.low_rise, '')}${run('Typical', r.typical, 'mid')}</div>
       <div class="rise-note">Past rises applied to this fall's low of <b>${usd(r.low)}</b>. A guide, not a forecast.</div>` : '';
 
     const steps = h.levels.length ? `
