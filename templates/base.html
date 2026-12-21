@@ -76,6 +76,16 @@
   </button>
 </nav>
 
+<script>
+// Money in, weighted by how long each [date, amount] deposit has been in (Modified Dietz).
+function vaxReturnBase(deposits, deposited) {
+  const today = Date.parse(new Date().toISOString().slice(0, 10));
+  const held = d => Math.max(0, today - Date.parse(d));
+  const span = Math.max(0, ...deposits.map(([d]) => held(d)));
+  return span ? deposits.reduce((a, [d, amt]) => a + amt * held(d) / span, 0) : deposited;
+}
+</script>
+
 {% block portfolio_strip %}
 <style>
 .pf-strip { background: rgba(255,255,255,.02); border-bottom: 1px solid rgba(255,255,255,.07);
@@ -123,7 +133,8 @@
     const cash = p.deposited + p.realised + p.interest - cost;
     const total = cash + value, ret = total - p.deposited;
     set('ps-value', fmt(total));
-    set('ps-return', `${sgn(ret)} (${p.deposited > 0 ? (ret / p.deposited * 100).toFixed(2) : '0.00'}%)`, col(ret));
+    const base = vaxReturnBase(p.deposit_list || [], p.deposited);
+    set('ps-return', `${sgn(ret)} (${base > 0 ? (ret / base * 100).toFixed(2) : '0.00'}%)`, col(ret));
     const reserved = (p.pending || []).reduce((a, o) => a + (p.fx ? o.shares * o.limit / p.fx : 0), 0);
     $('ps-reserved-wrap').style.display = reserved > 0 ? '' : 'none';
     set('ps-reserved', fmt(reserved));

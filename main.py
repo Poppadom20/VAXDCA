@@ -1155,6 +1155,7 @@ async def api_portfolio():
                if w.get("signal_status") in ("ready", "approaching", "entry_zone") and w["symbol"] not in held]
     return JSONResponse({
         "deposited": sum(d["amount_gbp"] for a in with_dep for d in db.get_deposits(a["id"])),
+        "deposit_list": [[d["deposit_date"][:10], d["amount_gbp"]] for a in with_dep for d in db.get_deposits(a["id"])],
         "interest": sum(i["amount_gbp"] for a in with_dep for i in db.get_interest(a["id"])),
         "realised": sum(t["profit_gbp"] for t in closed),
         "num_closed": len(closed),

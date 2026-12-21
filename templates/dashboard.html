@@ -384,11 +384,7 @@
     set('pf-unrealised', sgn(unrealised), colour(unrealised));
     set('pf-interest', '+£' + interest.toLocaleString('en-GB', {minimumFractionDigits: 2, maximumFractionDigits: 2}), '#00ff88');
     const ret = total - deposited;
-    // Each deposit counts only for the time it has been in (Modified Dietz).
-    const deposits = {{ deposit_list|tojson }};
-    const dayMs = 86400000, today = Date.parse(new Date().toISOString().slice(0, 10));
-    const span = Math.max(0, ...deposits.map(([d]) => (today - Date.parse(d)) / dayMs));
-    const average = span ? deposits.reduce((a, [d, amt]) => a + amt * Math.max(0, today - Date.parse(d)) / dayMs / span, 0) : deposited;
+    const average = vaxReturnBase({{ deposit_list|tojson }}, deposited);
     set('pf-return', `${sgn(ret)} (${average > 0 ? (ret / average * 100).toFixed(2) : '0.00'}%) since first deposit`, colour(ret));
   }
 
