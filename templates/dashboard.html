@@ -163,6 +163,9 @@
   background: #a78bfa; border: 2px solid #fff; box-shadow: 0 0 10px #a78bfa; }
 .exit-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-top: .6rem; font-size: .68rem; color: rgba(255,255,255,.45); }
 .exit-legend b { color: rgba(255,255,255,.85); } .exit-legend .suggest, .exit-legend .suggest b { color: #ff8095; }
+.exit-next { margin-top: .6rem; padding: .5rem .7rem; border-radius: 8px; font-size: .74rem; color: rgba(255,255,255,.7);
+  background: rgba(0,255,136,.07); border: 1px solid rgba(0,255,136,.22); }
+.exit-next b { color: #fff; }
 .k { display: inline-block; width: 3px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .steps { display: grid; gap: 6px; }
 .step { --c: 148,163,184; text-align: center; padding: .45rem .25rem; border-radius: 10px;
@@ -341,7 +344,7 @@
 {% block extra_js %}
 <link rel="stylesheet" href="/static/css/dashboard-fx.css?v=1">
 <script src="/static/js/dashboard-fx.js?v=1"></script>
-<script src="/static/js/today.js?v=5"></script>
+<script src="/static/js/today.js?v=6"></script>
 <script>
 (function () {
   'use strict';

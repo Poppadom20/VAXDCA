@@ -64,23 +64,30 @@ def _closed_days() -> str:
     return (now.date() if now.hour >= 21 else now.date() - timedelta(days=1))
 
 
-def suggested_stop(avg: float, closes: list):
-    """Close rule: once a day CLOSES 10% above the average, stop just above break-even;
-    from 20% up, stop at +15%, rising in 10% steps."""
-    if not avg or not closes:
-        return None
-    best = max(closes) / avg - 1
-    if best >= 0.20 - 1e-9:
-        return avg * (1.15 + 0.10 * int((best - 0.20 + 1e-9) // 0.10))
-    if best >= 0.10 - 1e-9:
-        return avg * 1.005
-    return None
+def stop_at(avg: float, pct: int) -> float:
+    """Stop to hold once a day has closed pct% above the average: just above
+    break-even at +10%, then 5 points under each further 5% milestone."""
+    return avg * (1.005 if pct == 10 else 1 + (pct - 5) / 100)
 
 
-def target_pct(avg: float, closes: list) -> int:
-    """Sell price as % above average: 10, then the next 10% step above the best daily close."""
+def _reached(avg: float, closes: list) -> int:
+    """Highest 5% milestone (10 or more) any daily close has passed, else 0."""
     best = max(closes) / avg - 1 if avg and closes else 0
-    return 10 if best < 0.10 - 1e-9 else 10 * (int((best + 1e-9) // 0.10) + 1)
+    pct = 5 * int((best + 1e-9) // 0.05)
+    return pct if pct >= 10 else 0
+
+
+def suggested_stop(avg: float, closes: list):
+    pct = _reached(avg, closes)
+    return stop_at(avg, pct) if pct else None
+
+
+def next_milestone(avg: float, closes: list, stop_order=None):
+    """(pct, price, new stop) for the next close that would raise your stop."""
+    pct = max(_reached(avg, closes) + 5, 10)
+    while stop_order and stop_at(avg, pct) <= stop_order * 1.005:
+        pct += 5
+    return pct, avg * (1 + pct / 100), stop_at(avg, pct)
 
 
 def money() -> dict:
@@ -133,13 +140,13 @@ def holdings() -> list:
                                    "state": "filled" if filled else "order" if pending else "open"})
             stop_order = max((o["limit_price_usd"] for o in mine if o["order_type"] == "stop"), default=None)
             stop = suggested_stop(avg, closes)
-            pct = target_pct(avg, closes)
+            pct, milestone, new_stop = next_milestone(avg, closes, stop_order)
             out.append({
                 "symbol": sym, "account_id": acc["id"], "account": acc["name"],
                 "sector": stock.get("sector"), "industry": stock.get("industry"),
                 "shares": shares, "cost_gbp": cost, "avg": round(avg, 2), "price": round(price, 2),
                 "gain": price / avg - 1, "mrh": mrh, "calc": calc, "levels": levels,
-                "target": round(avg * (1 + pct / 100), 2), "target_pct": pct,
+                "target": round(milestone, 2), "target_pct": pct, "next_stop": round(new_stop, 2),
                 "stop_order": stop_order, "stop_suggested": round(stop, 2) if stop else None,
                 "buy_orders": [o for o in mine if o["order_type"] == "buy"],
             })
