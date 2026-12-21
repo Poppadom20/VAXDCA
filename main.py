@@ -1136,6 +1136,14 @@ def performance_page(request: Request, refresh: int = 0):
     return templates.TemplateResponse(request, "performance.html", {"perf": performance.build(force=bool(refresh))})
 
 
+@app.get("/api/growth")
+def api_growth():
+    """Deposit-by-deposit growth for the dashboard (sync: price history can be slow)."""
+    import performance
+    perf = performance.build()
+    return {"stages": perf.get("stages", [])}
+
+
 @app.get("/api/portfolio")
 async def api_portfolio():
     """Figures for the compact portfolio strip shown on every page (prices are applied client-side)."""

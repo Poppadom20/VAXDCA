@@ -60,8 +60,16 @@ def _filled(series: dict, days: list[date]) -> dict:
     return {d: (v if v is not None else first) for d, v in out.items()}
 
 
+def _signature() -> tuple:
+    """Changes whenever trades, deposits or interest do, so the cache is never stale after an edit."""
+    with db.get_conn() as conn:
+        return tuple(tuple(conn.execute(f"SELECT COUNT(*), COALESCE(SUM(id), 0) FROM {t}").fetchone())
+                     for t in ("deposits", "interest", "positions", "closed_trades"))
+
+
 def build(force: bool = False) -> dict:
-    if not force and _cache["data"] and time.time() - _cache["at"] < _TTL:
+    sig = _signature()
+    if not force and _cache["data"] and _cache.get("sig") == sig and time.time() - _cache["at"] < _TTL:
         return _cache["data"]
 
     accounts = db.get_accounts()
@@ -143,7 +151,27 @@ def build(force: bool = False) -> dict:
         series[k] = {"labels": [r["end_date"].isoformat() for r in chrono],
                      "value": [round(r["end_value"], 2) for r in chrono],
                      "deposited": [round(r["end_dep"], 2) for r in chrono]}
+    # A "stage" runs from one deposit date to the day before the next, so growth is
+    # only ever measured on the money that was actually in the account at the time.
+    dep_dates = sorted({d for d, _ in deposits if d <= today})
+    stages = []
+    for i, s in enumerate(dep_dates):
+        current = i == len(dep_dates) - 1
+        end = today if current else dep_dates[i + 1] - timedelta(days=1)
+        a, b = at(s - timedelta(days=1)), at(end)
+        amount = sum(x for d, x in deposits if d == s)
+        base = a["portfolio"] + amount
+        pnl = b["profit"] - a["profit"]
+        stages.append({
+            "date": s.isoformat(), "amount": round(amount, 2), "current": current,
+            "days_in": (today - s).days, "stage_days": ((today if current else dep_dates[i + 1]) - s).days,
+            "money_at_work": round(b["dep"], 2), "start_value": round(a["portfolio"], 2),
+            "start_profit": round(a["profit"], 2), "pnl": round(pnl, 2),
+            "pct": (pnl / base * 100) if base > 0 else None,
+        })
+
     data = {
+        "stages": stages,
         "anchor": anchor, "today": today, "days_running": (today - anchor).days + 1,
         "now": state[today], "total_pct": (state[today]["profit"] / state[today]["dep"] * 100) if state[today]["dep"] else 0,
         "tables": tables, "series": series,
@@ -152,5 +180,5 @@ def build(force: bool = False) -> dict:
                   "deposited": [round(state[d]["dep"], 2) for d in days]},
         "built_at": datetime.utcnow().strftime("%H:%M UTC"),
     }
-    _cache.update(at=time.time(), data=data)
+    _cache.update(at=time.time(), data=data, sig=sig)
     return data

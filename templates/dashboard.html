@@ -72,6 +72,12 @@
 .t-fx       { --c: 167,139,250; }  /* violet, same as the portfolio value */
 .tile .v { font-size: 1.45rem; font-weight: 700; line-height: 1.2; }
 .tile .sub { font-size: .68rem; color: rgba(255,255,255,.38); margin-top: 2px; min-height: 1em; }
+.growth { padding: 1.1rem 1.25rem; height: auto; }
+.growth .stat { font-size: 1.45rem; font-weight: 700; line-height: 1.2; }
+.growth table { width: 100%; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.growth th { font-size: .6rem; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.35); font-weight: 700; padding: .35rem .5rem; }
+.growth td { padding: .45rem .5rem; border-top: 1px solid rgba(255,255,255,.07); color: rgba(255,255,255,.75); white-space: nowrap; }
+.growth .bar { height: 4px; border-radius: 4px; background: #a78bfa; margin-top: 3px; min-width: 4px; }
 .hero {
   background: linear-gradient(145deg, rgba(167,139,250,.14), rgba(167,139,250,.03));
   border: 1px solid rgba(167,139,250,.45);
@@ -133,6 +139,22 @@
         <span class="sub">{{ all_positions|length }} open · {{ num_closed }} closed{% if num_closed %} ({{ num_wins }} won){% endif %}</span>
       </div></div>
     </div>
+  </div>
+</div>
+
+{# ── Growth over time: returns weighted by how long each deposit has been in ── #}
+<div class="tile t-fx growth mb-4" id="growth-panel" hidden>
+  <span class="g-label">Growth over time</span>
+  <div class="row g-3 mb-3 mt-0">
+    <div class="col-md-4"><div class="stat" id="gr-adjusted">—</div><div class="sub">time-adjusted return: gain on your money, allowing for when each deposit arrived</div></div>
+    <div class="col-md-4"><div class="stat" id="gr-weekly">—</div><div class="sub" id="gr-weekly-sub">average per week</div></div>
+    <div class="col-md-4"><div class="stat" id="gr-simple">—</div><div class="sub">simple return, as if all the money had been in from day one</div></div>
+  </div>
+  <div class="table-responsive">
+    <table>
+      <thead><tr><th>Deposit</th><th class="text-end">Amount</th><th>Time in</th><th class="text-end">Total put in</th><th class="text-end">Gain until next deposit</th><th class="text-end">Growth</th></tr></thead>
+      <tbody id="gr-rows"></tbody>
+    </table>
   </div>
 </div>
 
@@ -303,6 +325,52 @@
   const symbols = [...new Set([...posCards].map(c => c.dataset.sym))];
   const FX = parseFloat('{{ fx_rate }}') || 0;
 
+  let stages = [], live = null;
+
+  async function loadGrowth() {
+    try {
+      stages = (await (await fetch('/api/growth')).json()).stages || [];
+      drawGrowth();
+    } catch (e) { /* panel stays hidden */ }
+  }
+
+  // Headline figures and the latest stage follow live prices; earlier stages use daily closes.
+  function drawGrowth() {
+    if (!stages.length || !live) return;
+    const money = v => `${v < 0 ? '-' : ''}£${Math.abs(v).toLocaleString('en-GB', {maximumFractionDigits: 0})}`;
+    const signed = v => (v >= 0 ? '+' : '') + money(v);
+    const pct = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+    const colour = v => v >= 0 ? '#00ff88' : '#ff4466';
+    const time = d => d < 7 ? `${d} day${d === 1 ? '' : 's'}` : `${+(d / 7).toFixed(1)} week${d === 7 ? '' : 's'}`;
+    const days = Math.max(stages[0].days_in, 1);
+    // Modified Dietz: each deposit counts in proportion to the share of the period it has been in.
+    const average = stages.reduce((a, s) => a + s.amount * s.days_in / days, 0);
+    const show = (id, value) => { const e = document.getElementById(id); e.textContent = pct(value); e.style.color = colour(value); };
+    if (average <= 0 || live.deposited <= 0) return;
+    const adjusted = live.profit / average * 100;
+    show('gr-adjusted', adjusted);
+    show('gr-simple', live.profit / live.deposited * 100);
+    if (days >= 7) show('gr-weekly', (Math.pow(1 + adjusted / 100, 7 / days) - 1) * 100);
+    document.getElementById('gr-weekly-sub').textContent = `average per week over ${time(days)}`;
+
+    const rows = stages.map(s => {
+      const gain = s.current ? live.profit - s.start_profit : s.pnl;
+      const base = s.start_value + s.amount;
+      return {...s, gain, growth: base > 0 ? gain / base * 100 : 0};
+    });
+    const most = Math.max(...rows.map(r => r.days_in), 1);
+    document.getElementById('gr-rows').innerHTML = rows.map(r => `
+      <tr>
+        <td>${new Date(r.date + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'})}</td>
+        <td class="text-end">${money(r.amount)}</td>
+        <td style="min-width:130px">${time(r.days_in)}<div class="bar" style="width:${r.days_in / most * 100}%"></div></td>
+        <td class="text-end">${money(r.money_at_work)}</td>
+        <td class="text-end" style="color:${colour(r.gain)}">${signed(r.gain)}${r.current ? ' <span style="color:rgba(255,255,255,.4)">so far</span>' : ''}</td>
+        <td class="text-end fw-bold" style="color:${colour(r.gain)}">${pct(r.growth)}</td>
+      </tr>`).join('');
+    document.getElementById('growth-panel').hidden = false;
+  }
+
   async function refresh() {
     let data = {};
     if (symbols.length) {
@@ -385,9 +453,12 @@
     set('pf-interest', '+£' + interest.toLocaleString('en-GB', {minimumFractionDigits: 2, maximumFractionDigits: 2}), '#00ff88');
     const ret = total - deposited;
     set('pf-return', `${sgn(ret)} (${deposited > 0 ? (ret / deposited * 100).toFixed(2) : '0.00'}%) since deposit`, colour(ret));
+    live = {profit: ret, deposited};
+    drawGrowth();
   }
 
   refresh();
+  loadGrowth();
   setInterval(refresh, 30000); // every 30s
 })();
 </script>
