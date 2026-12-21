@@ -66,9 +66,9 @@ def _closed_days() -> str:
 
 
 def stop_at(avg: float, pct: int) -> float:
-    """Stop to hold once a day has closed pct% above the average: just above
-    break-even at +10%, then 5 points under each further 5% milestone."""
-    return avg * (1.005 if pct == 10 else 1 + (pct - 5) / 100)
+    """Stop to hold once a day has closed pct% above the average: 2% above
+    the average at +10%, then 5 points under each further 5% milestone."""
+    return avg * (1.02 if pct == 10 else 1 + (pct - 5) / 100)
 
 
 def _reached(avg: float, closes: list) -> int:
