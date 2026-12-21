@@ -115,9 +115,10 @@ def determine_calculator_type(prices_or_df) -> dict:
     avg_drop = float(np.mean(drops))
     max_drop = float(np.max(drops))
 
-    # Always size the calculator to cover the worst historical drop + 5pp buffer.
-    # This ensures deepest entries still have headroom without over-sizing.
-    most_common_calc = _bucket_drop_to_calculator(max_drop)
+    # Size on the typical fall: the calculator that most of the historical falls
+    # point to, so one outlier does not push it deeper. A tie takes the deeper one.
+    buckets = [_bucket_drop_to_calculator(d) for d in drops]
+    most_common_calc = max(set(buckets), key=lambda b: (buckets.count(b), b))
 
     if len(troughs) >= 4:
         confidence = "high"
@@ -131,7 +132,7 @@ def determine_calculator_type(prices_or_df) -> dict:
         "confidence": confidence,
         "num_troughs": len(troughs),
         "avg_drop": avg_drop,
-        "max_drop": max_drop,
+        "max_drop": float(np.max(drops)),
     }
 
 
