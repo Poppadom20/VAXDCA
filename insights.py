@@ -77,6 +77,12 @@ def suggested_stop(avg: float, closes: list):
     return None
 
 
+def target_pct(avg: float, closes: list) -> int:
+    """Sell price as % above average: 10, then the next 10% step above the best daily close."""
+    best = max(closes) / avg - 1 if avg and closes else 0
+    return 10 if best < 0.10 - 1e-9 else 10 * (int((best + 1e-9) // 0.10) + 1)
+
+
 def money() -> dict:
     accounts = db.get_accounts()
     with_dep = [a for a in accounts if db.get_deposits(a["id"])]
@@ -127,12 +133,13 @@ def holdings() -> list:
                                    "state": "filled" if filled else "order" if pending else "open"})
             stop_order = max((o["limit_price_usd"] for o in mine if o["order_type"] == "stop"), default=None)
             stop = suggested_stop(avg, closes)
+            pct = target_pct(avg, closes)
             out.append({
                 "symbol": sym, "account_id": acc["id"], "account": acc["name"],
                 "sector": stock.get("sector"), "industry": stock.get("industry"),
                 "shares": shares, "cost_gbp": cost, "avg": round(avg, 2), "price": round(price, 2),
                 "gain": price / avg - 1, "mrh": mrh, "calc": calc, "levels": levels,
-                "target": round(avg * 1.10, 2),
+                "target": round(avg * (1 + pct / 100), 2), "target_pct": pct,
                 "stop_order": stop_order, "stop_suggested": round(stop, 2) if stop else None,
                 "buy_orders": [o for o in mine if o["order_type"] == "buy"],
             })

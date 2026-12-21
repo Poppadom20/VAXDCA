@@ -31,9 +31,9 @@
     const hit = h.price >= h.target;
     const under = h.price < h.avg;
     const toGo = (h.target / h.price - 1) * 100;
-    const headline = hit ? '+10% price reached'
+    const headline = hit ? `+${h.target_pct}% price reached`
       : under ? `${((1 - h.price / h.avg) * 100).toFixed(1)}% below your average`
-      : `${toGo.toFixed(1)}% to go to +10%`;
+      : `${toGo.toFixed(1)}% to go to +${h.target_pct}%`;
     const from = Math.min(at(h.avg), at(h.price)), to = Math.max(at(h.avg), at(h.price));
     const state = {filled: ['bi-check-circle-fill', 'Bought'], order: ['bi-clock-fill', 'Order placed'], open: ['bi-circle', 'No order']};
 
@@ -50,7 +50,7 @@
         <span><i class="k avg"></i>Average <b>${usd(h.avg)}</b></span>
         ${h.stop_order ? `<span><i class="k stop"></i>Stop <b>${usd(h.stop_order)}</b></span>`
           : h.stop_suggested ? `<span class="suggest"><i class="k stop"></i>Set a stop at <b>${usd(h.stop_suggested)}</b></span>` : ''}
-        <span class="ms-auto"><i class="k target"></i>Target <b>${usd(h.target)}</b></span>
+        <span class="ms-auto"><i class="k target"></i>Sell at (+${h.target_pct}%) <b>${usd(h.target)}</b></span>
       </div>`;
 
     const steps = h.levels.length ? `
