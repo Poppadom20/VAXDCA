@@ -16,8 +16,8 @@
 
 <!-- VAX criteria chips -->
 <div class="vax-criteria-bar mb-3">
-  <div class="d-flex align-items-center gap-2" style="overflow-x:auto;padding-bottom:2px;scrollbar-width:none">
-    <span class="text-vax fw-bold flex-shrink-0" style="font-size:.68rem;letter-spacing:.12em">VAX CRITERIA</span>
+  <span class="text-vax fw-bold d-block mb-2" style="font-size:.68rem;letter-spacing:.12em">VAX CRITERIA</span>
+  <div class="criteria-grid">
     {% set chips = [
       ("bi-graph-up-arrow", "ROE",          "> 10%",   "chip--green"),
       ("bi-arrow-repeat",   "ROI",          "> 10%",   "chip--cyan"),
@@ -33,7 +33,7 @@
       ("bi-bar-chart-line", "Mkt Cap",      "> $1B",   "chip--cyan"),
     ] %}
     {% for icon, label, val, color in chips %}
-    <span class="criterion-chip {{ color }} flex-shrink-0">
+    <span class="criterion-chip {{ color }}">
       <i class="bi {{ icon }} chip-icon"></i>
       <span class="chip-label">{{ label }}</span>
       <span class="chip-value">{{ val }}</span>
@@ -61,8 +61,8 @@
     <span class="badge badge-ready ms-1" data-count-for="hot-table">{{ hot_stocks|length }}</span>
   </div>
   <div class="card" style="border-color:rgba(0,230,118,.25)!important;box-shadow:0 0 24px rgba(0,230,118,.07)">
-    <div class="card-body p-0 table-responsive-mobile">
-      <table class="table table-dark table-hover mb-0 vax-sortable" id="hot-table">
+    <div class="card-body p-0 table-responsive">
+      <table class="table table-dark table-hover table-sm mb-0 vax-sortable screener-table" id="hot-table">
         <thead><tr>
           <th data-col="0">Symbol</th><th data-col="1">Name</th><th data-col="2">Sector</th>
           <th data-col="3">Price</th>
@@ -145,7 +145,7 @@
 <div class="card">
   <div class="card-body p-0">
     <div class="table-responsive">
-      <table class="table table-dark table-hover table-sm mb-0 vax-sortable" id="all-table">
+      <table class="table table-dark table-hover table-sm mb-0 vax-sortable screener-table" id="all-table">
         <thead>
           <tr>
             <th data-col="0">Symbol</th><th data-col="1">Name</th><th data-col="2">Sector</th>
@@ -250,7 +250,7 @@
   <div class="card" style="border-color:rgba(255,193,7,.2)!important">
     <div class="card-body p-0">
       <div class="table-responsive">
-        <table class="table table-dark table-hover table-sm mb-0 vax-sortable" id="watch-table">
+        <table class="table table-dark table-hover table-sm mb-0 vax-sortable screener-table" id="watch-table">
           <thead>
             <tr>
               <th data-col="0">Symbol</th><th data-col="1">Name</th><th data-col="2">Sector</th>
@@ -339,6 +339,17 @@
 
 {% block extra_js %}
 <style>
+.criteria-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.criteria-grid .criterion-chip { justify-content: center; }
+@media (min-width: 768px)  { .criteria-grid { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 1200px) { .criteria-grid { grid-template-columns: repeat(6, 1fr); } }
+.screener-table th { padding: 8px 5px; font-size: .6rem; letter-spacing: .04em; vertical-align: bottom; }
+.screener-table td { padding: 8px 5px; font-size: .76rem; white-space: nowrap; }
+.screener-table td .small, .screener-table td.small { font-size: .7rem; }
+.screener-table th:first-child, .screener-table td:first-child { padding-left: 12px; }
+.screener-table td:nth-child(2), .screener-table td.sector-cell { white-space: normal; line-height: 1.25; min-width: 76px; }
+.screener-table td.live-price > span { display: block; line-height: 1.25; }
+.screener-table td .badge { font-size: .6rem !important; }
 .vax-sortable thead th[data-col] { cursor: pointer; user-select: none; }
 .vax-sortable thead th[data-col]:hover { color: #00d4ff; }
 .vax-sortable thead th.sort-active { color: #00d4ff; white-space: nowrap; }

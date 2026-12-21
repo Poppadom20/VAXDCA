@@ -79,13 +79,14 @@
 {% block portfolio_strip %}
 <style>
 .pf-strip { background: rgba(255,255,255,.02); border-bottom: 1px solid rgba(255,255,255,.07);
-  padding: .35rem 1.5rem; overflow-x: auto; white-space: nowrap; }
-.pf-strip .pf-row { display: flex; align-items: center; gap: 1.4rem; min-width: max-content; }
-.pf-strip .pf-i { display: flex; align-items: baseline; gap: .4rem; font-size: .78rem; }
+  padding: .4rem 1.5rem; white-space: nowrap; }
+.pf-strip .pf-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; }
+.pf-strip .pf-i { display: flex; flex-direction: column; line-height: 1.3; font-size: .78rem; }
+.pf-strip .pf-main { flex-direction: row; align-items: baseline; gap: .4rem; }
 .pf-strip .pf-k { font-size: .58rem; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.38); }
 .pf-strip .pf-v { font-weight: 700; color: rgba(255,255,255,.85); }
 .pf-strip .pf-main .pf-v { font-size: 1rem; color: #a78bfa; text-shadow: 0 0 12px rgba(167,139,250,.4); }
-.pf-strip .pf-sep { width: 1px; height: 18px; background: rgba(255,255,255,.1); }
+.pf-strip .pf-sep { width: 1px; height: 26px; background: rgba(255,255,255,.1); }
 </style>
 <div class="pf-strip" id="pf-strip">
   <div class="pf-row">
