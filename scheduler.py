@@ -173,6 +173,9 @@ def _check_and_send_alerts(symbol, name, signal, previous, mrh_price, current_pr
         return
     if symbol in db.get_invested_symbols():
         return  # further buys on a holding are covered by your limit orders
+    stock = db.get_stock(symbol)
+    if stock and not stock.get("fundamental_pass") and not (db.get_watchlist_item(symbol) or {}).get("manually_added"):
+        return  # no longer passes the screener
     # The cooldown stops a price hovering on the line from sending repeats
     if db.alert_already_sent(symbol, status, hours_window=24 * 5):
         return
