@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import analysis
 import database as db
@@ -38,7 +39,8 @@ def _history(symbol: str, start: date) -> dict:
         except Exception as e:  # noqa: BLE001
             logger.warning("history failed for %s: %s", symbol, e)
             return {}
-    return _cached(("hist", symbol, start), 1800, load)
+    # Keyed on the last close too, so a part-day price is never reused as a close
+    return _cached(("hist", symbol, start, _closed_days()), 1800, load)
 
 
 def _results_date(symbol: str):
@@ -59,10 +61,10 @@ def _price(symbol: str, fallback=None):
     return _cached(("price", symbol), 60, load) or fallback
 
 
-def _closed_days() -> str:
-    """Latest date whose daily close is final (US close is 21:00 UTC at the latest)."""
-    now = datetime.utcnow()
-    return (now.date() if now.hour >= 21 else now.date() - timedelta(days=1))
+def _closed_days():
+    """Latest date whose daily close is final (the US market shuts at 16:00 New York)."""
+    now = datetime.now(ZoneInfo("America/New_York"))
+    return now.date() if now.hour >= 16 else now.date() - timedelta(days=1)
 
 
 def stop_at(avg: float, pct: int) -> float:

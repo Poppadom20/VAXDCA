@@ -13,8 +13,12 @@ import database as db
 import fetcher
 import analysis
 import alerts
+import insights
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
+
+NEW_YORK = ZoneInfo("America/New_York")
 
 _scheduler = None
 _fundamental_scan_lock = threading.Lock()
@@ -152,68 +156,52 @@ def run_price_analysis_for(symbol: str):
     })
 
     # Trigger alerts if needed
-    _check_and_send_alerts(symbol, item.get("name", symbol), signal,
+    _check_and_send_alerts(symbol, item.get("name", symbol), signal, item.get("signal_status"),
                            mrh_price, current_price, calc_pct)
 
 
-def _check_and_send_alerts(symbol, name, signal, mrh_price, current_price, calc_pct):
+def _log_if_done(symbol, alert_type, message, sent):
+    # A failed send is left unlogged so the next check tries again
+    if sent or not alerts.email_method():
+        db.log_alert(symbol, alert_type, message, email_sent=sent)
+
+
+def _check_and_send_alerts(symbol, name, signal, previous, mrh_price, current_price, calc_pct):
+    """Buy signals: only when a stock you don't hold first becomes approaching or ready."""
     status = signal["status"]
+    if status not in ("approaching", "ready") or status == previous:
+        return
+    if symbol in db.get_invested_symbols():
+        return  # further buys on a holding are covered by your limit orders
+    # The cooldown stops a price hovering on the line from sending repeats
+    if db.alert_already_sent(symbol, status, hours_window=24 * 5):
+        return
     drop_pct = signal.get("drop_pct") or 0
     ready_threshold = signal.get("ready_threshold") or 0
-
     if status == "approaching":
-        if not db.alert_already_sent(symbol, "approaching", hours_window=12):
-            sent = alerts.send_approaching_alert(
-                symbol, name, drop_pct, ready_threshold, mrh_price, current_price
-            )
-            db.log_alert(symbol, "approaching",
-                         f"Drop {drop_pct*100:.1f}% approaching {ready_threshold*100:.1f}% threshold",
-                         email_sent=sent)
-
-    elif status == "ready":
-        if not db.alert_already_sent(symbol, "ready", hours_window=24):
-            sent = alerts.send_ready_alert(
-                symbol, name, drop_pct, ready_threshold, mrh_price, current_price, calc_pct
-            )
-            db.log_alert(symbol, "ready",
-                         f"Drop {drop_pct*100:.1f}% — READY ({calc_pct}% calculator)",
-                         email_sent=sent)
+        sent = alerts.send_approaching_alert(
+            symbol, name, drop_pct, ready_threshold, mrh_price, current_price)
+        message = f"Drop {drop_pct*100:.1f}% approaching {ready_threshold*100:.1f}% threshold"
+    else:
+        sent = alerts.send_ready_alert(
+            symbol, name, drop_pct, ready_threshold, mrh_price, current_price, calc_pct)
+        message = f"Drop {drop_pct*100:.1f}% — READY ({calc_pct}% calculator)"
+    _log_if_done(symbol, status, message, sent)
 
 
 def run_exit_alert_check():
-    """Check active positions for exit target crossings."""
-    invested_syms = db.get_invested_symbols()
-    if not invested_syms:
-        return
-
-    fx = fetcher.get_gbp_usd()
-
-    for symbol in invested_syms:
-        positions = db.get_positions(symbol)
-        if not positions:
+    """After a daily close: say when a holding's stop should be set or raised. Once per step."""
+    for h in insights.holdings():
+        stop, old = h["stop_suggested"], h["stop_order"]
+        if not stop or (old and stop <= old * 1.005):
             continue
-
-        summary = analysis.compute_position_summary(positions)
-        avg_price = summary.get("avg_price_usd", 0)
-        if not avg_price:
+        sym = h["symbol"]
+        alert_type = f"stop_{h['account_id']}_{stop:.2f}"
+        if db.alert_already_sent(sym, alert_type, hours_window=24 * 365):
             continue
-
-        current = fetcher.fetch_current_price(symbol)
-        if current is None:
-            continue
-
-        item = db.get_watchlist_item(symbol) or {}
-        name = item.get("name", symbol)
-
-        for target in summary.get("exit_targets", []):
-            tprice = target["price_usd"]
-            label = target["label"]
-            alert_type = f"exit_{label}"
-            if current >= tprice and not db.alert_already_sent(symbol, alert_type, hours_window=48):
-                sent = alerts.send_exit_alert(symbol, name, label, tprice, current, avg_price)
-                db.log_alert(symbol, alert_type,
-                             f"Price ${current:.2f} hit {label} target ${tprice:.2f}",
-                             email_sent=sent)
+        name = (db.get_watchlist_item(sym) or {}).get("name", sym)
+        sent = alerts.send_stop_alert(sym, name, stop, old, h["price"], h["avg"])
+        _log_if_done(sym, alert_type, f"{'Raise' if old else 'Set'} stop to ${stop:.2f}", sent)
 
 
 def run_fast_price_poll():
@@ -241,6 +229,8 @@ def run_fast_price_poll():
                     "signal_status":    signal["status"],
                     "last_price_check": datetime.utcnow().isoformat(),
                 })
+                _check_and_send_alerts(sym, item.get("name", sym), signal, item.get("signal_status"),
+                                       mrh_price, current_price, calc_pct)
             else:
                 db.upsert_watchlist(sym, {
                     "current_price":    current_price,
@@ -248,7 +238,6 @@ def run_fast_price_poll():
                 })
         except Exception as e:
             logger.debug(f"{sym}: fast price poll error: {e}")
-    run_exit_alert_check()
 
 
 def run_watchlist_price_scan():
@@ -303,14 +292,11 @@ def sync_watchlist_with_db_passes():
 # ---------------------------------------------------------------------------
 
 def _is_market_hours() -> bool:
-    """Check if US markets are currently open (approximate)."""
-    now = datetime.now(timezone.utc)
-    # US markets open 14:30 - 21:00 UTC (Mon-Fri)
+    """US market hours, in New York time so summer and winter clocks both work."""
+    now = datetime.now(NEW_YORK)
     if now.weekday() >= 5:
         return False
-    if now.hour == 14:
-        return now.minute >= 30
-    return 14 < now.hour < 21
+    return (9, 30) <= (now.hour, now.minute) < (16, 0)
 
 
 def start_scheduler():
@@ -335,6 +321,14 @@ def start_scheduler():
         run_watchlist_price_scan,
         CronTrigger(hour=21, minute=30),
         id="price_scan",
+        replace_existing=True,
+    )
+
+    # Stop alerts: just after the US close, when the day's closing price is known
+    _scheduler.add_job(
+        run_exit_alert_check,
+        CronTrigger(day_of_week="mon-fri", hour=16, minute=20, timezone=NEW_YORK),
+        id="stop_alerts",
         replace_existing=True,
     )
 

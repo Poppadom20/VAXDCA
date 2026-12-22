@@ -128,29 +128,18 @@ def send_ready_alert(symbol: str, name: str, drop_pct: float,
     return send_email(subject, body)
 
 
-def send_exit_alert(symbol: str, name: str, pct_label: str,
-                    target_price: float, current_price: float, avg_price: float) -> bool:
-    subject = f"📈 VAX EXIT TARGET: {symbol} hit {pct_label} above average"
+def send_stop_alert(symbol: str, name: str, stop: float, old_stop,
+                    current_price: float, avg_price: float) -> bool:
+    action = f"Raise your stop from ${old_stop:,.2f} to" if old_stop else "Set a stop at"
+    subject = f"🛡️ VAX STOP: {symbol} — {'raise' if old_stop else 'set'} to ${stop:,.2f}"
     body = f"""
-    <div style="font-family:sans-serif;background:#1a1a1a;color:#eee;padding:20px;border-radius:8px">
-      <h2 style="color:#00aaff">📈 Exit Target Reached — {symbol}</h2>
-      <p>{name}</p>
-      <table style="width:100%;border-collapse:collapse">
-        <tr><td style="padding:6px;color:#aaa">Target Level</td>
-            <td style="padding:6px;color:#00aaff;font-weight:bold">{pct_label}</td></tr>
-        <tr><td style="padding:6px;color:#aaa">Target Price</td>
-            <td style="padding:6px">${target_price:.2f}</td></tr>
-        <tr><td style="padding:6px;color:#aaa">Current Price</td>
-            <td style="padding:6px">${current_price:.2f}</td></tr>
-        <tr><td style="padding:6px;color:#aaa">Average Entry Price</td>
-            <td style="padding:6px">${avg_price:.4f}</td></tr>
-      </table>
-      <p style="margin-top:16px">
-        <a href="{app_url()}/position/{symbol}"
-           style="background:#00aaff;color:#000;padding:8px 16px;text-decoration:none;border-radius:4px">
-          View Position →
-        </a>
-      </p>
+    <div style="font-family:sans-serif;background:#1a1a1a;color:#fff;padding:24px;border-radius:8px">
+      <h2 style="color:#00aaff">{action} ${stop:,.2f}</h2>
+      <p>{symbol} {name} has closed far enough above your average since your last buy.</p>
+      <p>Average ${avg_price:,.2f} · Now ${current_price:,.2f} ({(current_price / avg_price - 1) * 100:+.1f}%)</p>
+      <p>If another stock is ready and you need the slot or cash, you can sell instead.</p>
+      <a href="{app_url()}/position/{symbol}"
+         style="background:#00aaff;color:#000;padding:8px 16px;text-decoration:none;border-radius:4px">View Position →</a>
     </div>
     """
     return send_email(subject, body)
