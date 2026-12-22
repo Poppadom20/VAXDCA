@@ -143,3 +143,24 @@ def send_stop_alert(symbol: str, name: str, stop: float, old_stop,
     </div>
     """
     return send_email(subject, body)
+
+
+def send_order_alert(symbol: str, kind: str, shares: float, level: float, current_price: float) -> bool:
+    if kind == "buy":
+        subject = f"🔵 VAX BUY ORDER: {symbol} reached ${level:,.2f}"
+        heading = f"Your buy limit at ${level:,.2f} has been reached"
+        todo = "Check it filled in Trading 212, then upload the screenshot."
+    else:
+        subject = f"🔴 VAX STOP HIT: {symbol} reached ${level:,.2f}"
+        heading = f"Your stop at ${level:,.2f} has been reached"
+        todo = "Check it sold in Trading 212, then record the sale."
+    body = f"""
+    <div style="font-family:sans-serif;background:#1a1a1a;color:#fff;padding:24px;border-radius:8px">
+      <h2 style="color:#00aaff">{heading}</h2>
+      <p>{symbol} · {shares:,.4f} shares · price now ${current_price:,.2f}</p>
+      <p>{todo}</p>
+      <a href="{app_url()}/import"
+         style="background:#00aaff;color:#000;padding:8px 16px;text-decoration:none;border-radius:4px">Record it →</a>
+    </div>
+    """
+    return send_email(subject, body)

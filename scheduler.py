@@ -204,6 +204,26 @@ def run_exit_alert_check():
         _log_if_done(sym, alert_type, f"{'Raise' if old else 'Set'} stop to ${stop:.2f}", sent)
 
 
+def run_order_alert_check():
+    """Email as soon as the price reaches one of your buy limit or stop orders. Once per order."""
+    prices = {}
+    for o in db.get_pending_orders():
+        sym, kind, level = o["symbol"], o["order_type"], o["limit_price_usd"]
+        if kind not in ("buy", "stop"):
+            continue
+        if sym not in prices:
+            prices[sym] = fetcher.fetch_current_price(sym)
+        price = prices[sym]
+        if price is None or price > level:
+            continue
+        alert_type = f"{kind}_order_{o['id']}_{level:.2f}"
+        if db.alert_already_sent(sym, alert_type, hours_window=24 * 365):
+            continue
+        sent = alerts.send_order_alert(sym, kind, o["shares"], level, price)
+        label = "Buy limit" if kind == "buy" else "Stop"
+        _log_if_done(sym, alert_type, f"{label} ${level:.2f} reached at ${price:.2f}", sent)
+
+
 def run_fast_price_poll():
     """
     Lightweight poll: fetch current price only and update signal status using
@@ -238,6 +258,7 @@ def run_fast_price_poll():
                 })
         except Exception as e:
             logger.debug(f"{sym}: fast price poll error: {e}")
+    run_order_alert_check()
 
 
 def run_watchlist_price_scan():
