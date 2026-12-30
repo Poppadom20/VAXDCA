@@ -151,9 +151,10 @@ def holdings() -> list:
             levels = []
             if mrh and calc in CALCULATORS:
                 plan = CALCULATORS[calc]["entries"]
-                # Place each buy on the deepest level the price paid had passed: the level
-                # label saved with it can date from an older high or calculator
-                bought = {analysis.step_reached(p["entry_price_usd"], mrh, plan) for p in entries}
+                # A buy covers every level the price paid had passed: the level label
+                # saved with it can date from an older high or calculator
+                bought = analysis.steps_bought(
+                    [analysis.step_reached(p["entry_price_usd"], mrh, plan) for p in entries], plan)
                 for lv in plan:
                     px = mrh * (1 + lv)
                     filled = lv in bought

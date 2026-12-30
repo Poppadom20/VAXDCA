@@ -594,8 +594,7 @@ details > summary::-webkit-details-marker { display:none; }
                 {% for entry in calc.entries %}
                 <option value="{{ entry.level }}"
                         data-price="{{ entry.entry_price_usd }}"
-                        data-gbp="{{ entry.alloc_gbp }}"
-                        {{ 'disabled' if entry.filled }}>
+                        data-gbp="{{ entry.alloc_gbp }}">
                   -{{ entry.level_pct }} ({{ fmt_usd(entry.entry_price_usd) }}){{ ' ✓' if entry.filled }}
                 </option>
                 {% endfor %}
@@ -631,7 +630,7 @@ details > summary::-webkit-details-marker { display:none; }
             </label>
             <input type="number" name="shares_bought" id="le-shares"
                    class="form-control form-control-sm bg-dark text-white border-secondary"
-                   placeholder="auto-calculated" step="0.001" required>
+                   placeholder="auto-calculated" step="any" required>
           </div>
           <div class="col-6">
             <label class="form-label small text-muted" style="font-size:0.7rem">FX Rate</label>
@@ -832,7 +831,7 @@ details > summary::-webkit-details-marker { display:none; }
                 </div>
                 <div>
                   <label class="g-label">Shares</label>
-                  <input type="number" name="shares_bought" step="0.001" min="0"
+                  <input type="number" name="shares_bought" step="any" min="0"
                          value="{{ p.shares_bought }}"
                          class="form-control form-control-sm bg-dark text-white border-secondary" style="width:90px">
                 </div>

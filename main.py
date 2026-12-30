@@ -422,6 +422,8 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
                 p["entry_level"] = analysis.step_reached(
                     p["entry_price_usd"], high, CALCULATORS[calc_pct]["entries"]) or p["entry_level"]
     filled_levels = [p["entry_level"] for p in positions]
+    if calc_pct in CALCULATORS:
+        filled_levels = analysis.steps_bought(filled_levels, CALCULATORS[calc_pct]["entries"])
     summary = analysis.compute_position_summary(positions)
 
     calc = None

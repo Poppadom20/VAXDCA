@@ -309,6 +309,17 @@ def step_reached(price: float, mrh_price: float, levels) -> Optional[float]:
     return min(passed, default=None)
 
 
+def steps_bought(deepest_reached, levels) -> list:
+    """
+    Every level covered by buys that reached the given levels (None = reached none).
+
+    A buy made below several levels takes the money of each one it has passed, so
+    the shallower levels are done too.
+    """
+    reached = [lv for lv in deepest_reached if lv is not None]
+    return [lv for lv in levels if reached and lv >= min(reached)]
+
+
 def build_calculator(symbol: str, mrh_price: float, calculator_pct: int,
                      total_gbp: float, fx_rate: float,
                      filled_entries: List[float] = None) -> dict:
