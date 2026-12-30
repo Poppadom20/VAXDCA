@@ -30,7 +30,7 @@ import fetcher
 import analysis
 import scheduler
 import trade_import
-from config import CALCULATORS
+from config import CALCULATORS, FULLY_INVESTED
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -422,6 +422,8 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
                 p["entry_level"] = analysis.step_reached(
                     p["entry_price_usd"], high, CALCULATORS[calc_pct]["entries"]) or p["entry_level"]
     filled_levels = [p["entry_level"] for p in positions]
+    if calc_pct in CALCULATORS and sum(p["amount_gbp"] for p in positions) >= FULLY_INVESTED * per_stock_gbp:
+        filled_levels = CALCULATORS[calc_pct]["entries"]
     summary = analysis.compute_position_summary(positions)
 
     calc = None

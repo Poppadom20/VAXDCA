@@ -594,8 +594,7 @@ details > summary::-webkit-details-marker { display:none; }
                 {% for entry in calc.entries %}
                 <option value="{{ entry.level }}"
                         data-price="{{ entry.entry_price_usd }}"
-                        data-gbp="{{ entry.alloc_gbp }}"
-                        {{ 'disabled' if entry.filled }}>
+                        data-gbp="{{ entry.alloc_gbp }}">
                   -{{ entry.level_pct }} ({{ fmt_usd(entry.entry_price_usd) }}){{ ' ✓' if entry.filled }}
                 </option>
                 {% endfor %}

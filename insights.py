@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import analysis
 import database as db
 import fetcher
-from config import CALCULATORS
+from config import CALCULATORS, FULLY_INVESTED
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +154,9 @@ def holdings() -> list:
                 # Place each buy on the deepest level the price paid had passed: the level
                 # label saved with it can date from an older high or calculator
                 bought = {analysis.step_reached(p["entry_price_usd"], mrh, plan) for p in entries}
+                # Once the whole budget is in there is nothing left to buy, so every level is done
+                if cost >= FULLY_INVESTED * acc["total_fund_gbp"] / acc["num_positions"]:
+                    bought = set(plan)
                 for lv in plan:
                     px = mrh * (1 + lv)
                     filled = lv in bought

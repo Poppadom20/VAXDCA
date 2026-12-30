@@ -44,6 +44,7 @@ CALCULATORS = {
     80: {"entries": [-0.20, -0.30, -0.40, -0.50, -0.60, -0.70, -0.80], "first_pct": 0.0665},
     90: {"entries": [-0.20, -0.30, -0.40, -0.50, -0.60, -0.70, -0.80, -0.90], "first_pct": 0.0504},
 }
+FULLY_INVESTED = 0.95  # Share of a position's budget that counts as all of it (fees, FX, rounding)
 RATIO = 1.25  # Each entry level gets 1.25x the previous allocation
 
 HISTORY_YEARS = 5           # Years of price history for trough analysis
