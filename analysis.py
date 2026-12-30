@@ -259,6 +259,12 @@ def find_most_recent_high(prices) -> Tuple[Optional[float], Optional[object]]:
 # Signal status
 # ---------------------------------------------------------------------------
 
+def date_of_high(price_df, high: float):
+    """The last day the price stood at a given high, or None if it is not in the history."""
+    days = price_df.index[(price_df["High"] - high).abs() <= high * 0.002]
+    return days[-1] if len(days) else None
+
+
 def compute_signal_status(mrh_price: Optional[float], current_price: float,
                            calculator_pct: int) -> dict:
     """

@@ -122,7 +122,13 @@ def run_price_analysis_for(symbol: str):
     calc_pct = calc_result["calculator_pct"]
 
     # Find MRH (uses full DataFrame so it can record intraday highs)
-    mrh_price, mrh_date = analysis.find_most_recent_high(price_df)
+    # A stock you hold keeps the high you entered on until it is fully sold
+    db.lock_position_highs(symbol, item.get("mrh_price"))
+    held_high = db.position_high(symbol)
+    if held_high:
+        mrh_price, mrh_date = held_high, analysis.date_of_high(price_df, held_high)
+    else:
+        mrh_price, mrh_date = analysis.find_most_recent_high(price_df)
     mrh_date_str = str(mrh_date.date()) if mrh_date is not None else None
 
     if calc_pct is None:

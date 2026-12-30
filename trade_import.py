@@ -151,7 +151,7 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
             rows.append({
                 "side": side, "symbol": "", "account_id": acct["id"], "shares": 0.0,
                 "price_usd": 0.0, "amount_gbp": amount_gbp, "fx_rate": 0.0, "date": date,
-                "entry_level": None, "result_gbp": None, "include": not dup,
+                "result_gbp": None, "include": not dup,
                 "notes": "Already recorded, left unticked" if dup else "",
             })
             continue
@@ -172,7 +172,7 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
             rows.append({
                 "side": side, "symbol": symbol, "account_id": acct["id"], "shares": shares,
                 "price_usd": price, "amount_gbp": round(shares * price / live_fx, 2), "fx_rate": round(live_fx, 6),
-                "date": datetime.utcnow().strftime("%Y-%m-%d"), "entry_level": None, "result_gbp": None,
+                "date": datetime.utcnow().strftime("%Y-%m-%d"), "result_gbp": None,
                 "include": not dup,
                 "notes": "Already recorded, left unticked" if dup else note,
             })
@@ -199,9 +199,13 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
         date = str(t.get("date") or "")[:10]
 
         w = db.get_watchlist_item(symbol) or {}
-        level = _snap_level(price, w.get("mrh_price")) if side == "buy" else None
-        if side == "buy" and not w.get("mrh_price"):
-            notes.append("No MRH on file, check the entry level")
+        locked = db.position_high(symbol, acct["id"]) if side == "buy" else None
+        high = (locked or w.get("mrh_price")) if side == "buy" else None
+        if locked:
+            notes.append(f"Keeps this position's high of ${locked:,.2f}")
+        elif side == "buy":
+            notes.append("New position: check the high you traded from, it stays until you sell" if high
+                         else "No high on file: enter the one you traded from")
         if not symbol or (not w and not db.get_stock(symbol)):
             notes.append("Symbol not in the app, check the ticker")
 
@@ -219,7 +223,7 @@ def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[d
         rows.append({
             "side": side, "symbol": symbol, "account_id": acct["id"], "shares": shares,
             "price_usd": price, "amount_gbp": amount_gbp, "fx_rate": fx, "date": date,
-            "entry_level": level, "result_gbp": t.get("result_gbp"),
+            "mrh": round(high, 2) if high else None, "mrh_locked": bool(locked), "result_gbp": t.get("result_gbp"),
             "include": not dup, "notes": "; ".join(notes),
         })
     return rows
@@ -252,14 +256,16 @@ def apply_row(r: dict) -> str:
         return f"Interest £{r['amount_gbp']:,.2f} on {r['date']} added to {d['account_name']}"
     if r["side"] == "buy":
         w = db.get_watchlist_item(sym) or {}
+        high = db.position_high(sym, r["account_id"]) or r.get("mrh") or w.get("mrh_price")
+        level = _snap_level(r["price_usd"], high)
         db.add_position(
-            symbol=sym, entry_level=r["entry_level"], entry_price_usd=r["price_usd"],
+            symbol=sym, entry_level=level, entry_price_usd=r["price_usd"],
             shares_bought=r["shares"], amount_gbp=r["amount_gbp"],
             amount_usd=r["amount_gbp"] * r["fx_rate"], fx_rate=r["fx_rate"],
             entry_date=r["date"], notes="Imported from screenshot", account_id=r["account_id"],
-            mrh_used=w.get("mrh_price"),
+            mrh_used=high,
         )
-        return f"Bought {r['shares']:g} {sym} at ${r['price_usd']:,.2f} (£{r['amount_gbp']:,.2f}, {r['entry_level']*100:.0f}% entry)"
+        return f"Bought {r['shares']:g} {sym} at ${r['price_usd']:,.2f} (£{r['amount_gbp']:,.2f}, {level*100:.0f}% entry" + (f", high ${high:,.2f})" if high else ")")
     t = db.record_sell(
         symbol=sym, account_id=r["account_id"], shares_sold=r["shares"],
         sell_price_usd=r["price_usd"], proceeds_gbp=r["amount_gbp"],
@@ -280,6 +286,6 @@ def blank_row() -> dict:
     return {
         "side": "buy", "symbol": "", "account_id": acct["id"], "shares": "", "price_usd": "",
         "amount_gbp": "", "fx_rate": round(fetcher.get_gbp_usd(), 6),
-        "date": datetime.utcnow().strftime("%Y-%m-%d"), "entry_level": -0.2,
+        "date": datetime.utcnow().strftime("%Y-%m-%d"), "mrh": None,
         "result_gbp": None, "include": True, "notes": "",
     }

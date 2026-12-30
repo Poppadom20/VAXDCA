@@ -35,7 +35,7 @@
       <thead>
         <tr class="text-muted small">
           <th></th><th>Side</th><th>Symbol</th><th>Account</th><th>Shares</th>
-          <th>Price $</th><th>Amount £</th><th>FX</th><th>Date</th><th>Entry level</th>
+          <th>Price $</th><th>Amount £</th><th>FX</th><th>Date</th><th>High (MRH) $</th>
         </tr>
       </thead>
       <tbody>
@@ -66,13 +66,10 @@
           <td><input name="date" type="date" value="{{ r.date }}" class="form-control form-control-sm bg-dark text-white border-secondary"></td>
           <td>
             {% if r.side == 'buy' %}
-            <select name="entry_level" class="form-select form-select-sm bg-dark text-white border-secondary">
-              {% for lv in [-0.1,-0.2,-0.3,-0.4,-0.5,-0.6,-0.7,-0.8,-0.9] %}
-              <option value="{{ lv }}" {{ 'selected' if (r.entry_level - lv)|abs < 0.001 }}>{{ (lv*100)|int }}%</option>
-              {% endfor %}
-            </select>
+            <input name="mrh" type="number" step="any" min="0" value="{{ r.mrh or '' }}" {{ 'readonly' if r.mrh_locked }}
+                   class="form-control form-control-sm bg-dark text-white border-secondary" style="width:100px">
             {% else %}
-            <input type="hidden" name="entry_level" value=""><span class="text-muted small">n/a</span>
+            <input type="hidden" name="mrh" value=""><span class="text-muted small">n/a</span>
             {% endif %}
           </td>
         </tr>

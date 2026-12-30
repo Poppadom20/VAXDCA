@@ -54,6 +54,12 @@ def _per_stock_gbp(account: dict) -> float:
     return account["total_fund_gbp"] / account["num_positions"]
 
 
+def _refresh_if_sold(symbol: str):
+    """Once a position is fully sold its high is released, so work out the current one."""
+    if not db.get_positions(symbol):
+        threading.Thread(target=scheduler.run_price_analysis_for, args=(symbol,), daemon=True).start()
+
+
 def _get_occupied_industries() -> dict[str, list[str]]:
     """Return {industry: [symbols]} for all industries that have at least one active position."""
     invested = db.get_invested_symbols()
@@ -409,6 +415,11 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
 
     fx = fetcher.get_gbp_usd()
     per_stock_gbp = _per_stock_gbp(active_account)
+    locked_high = db.position_high(symbol, active_account["id"])
+    if locked_high:
+        item["mrh_price"] = locked_high
+        if item.get("current_price"):
+            item["current_drop_pct"] = (locked_high - item["current_price"]) / locked_high
     mrh_price = item.get("mrh_price") or 0
     calc_pct = item.get("calculator_pct")  # None when no historical troughs found
     current_price = item.get("current_price") or 0
@@ -417,10 +428,9 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
     # Show each buy on the deepest step its price passed; the saved label may predate that rule
     if calc_pct in CALCULATORS:
         for p in positions:
-            high = p.get("mrh_used") or mrh_price
-            if high:
+            if mrh_price:
                 p["entry_level"] = analysis.step_reached(
-                    p["entry_price_usd"], high, CALCULATORS[calc_pct]["entries"]) or p["entry_level"]
+                    p["entry_price_usd"], mrh_price, CALCULATORS[calc_pct]["entries"]) or p["entry_level"]
     filled_levels = [p["entry_level"] for p in positions]
     if calc_pct in CALCULATORS:
         filled_levels = analysis.steps_bought(filled_levels, CALCULATORS[calc_pct]["entries"])
@@ -479,6 +489,7 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
         "item": item,
         "stock": stock or {},
         "calc": calc,
+        "locked_high": locked_high,
         "positions": positions,
         "summary": summary,
         "fx_rate": fx,
@@ -514,7 +525,8 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
     fx = fetcher.get_gbp_usd()
     per_stock_gbp = _per_stock_gbp(active_account)
     calc_pct = item.get("calculator_pct") or 40
-    current_mrh = item.get("mrh_price") or 0
+    locked_high = db.position_high(symbol, active_account["id"])
+    current_mrh = locked_high or item.get("mrh_price") or 0
     current_price = item.get("current_price") or 0
 
     positions = db.get_positions(symbol, account_id=active_account["id"])
@@ -524,7 +536,7 @@ async def position_plan(request: Request, symbol: str, account: int = Query(defa
     # plan page is immediately useful — the template flags these as "estimated".
     mrh_map: dict = {}  # {mrh_price: ([entry, ...], is_estimated)}
     for p in positions:
-        mrh = p.get("mrh_used") or None
+        mrh = locked_high
         estimated = False
         if mrh:
             mrh = round(float(mrh), 2)
@@ -623,8 +635,14 @@ async def set_calculator(
 
 
 @app.post("/position/{symbol}/set-mrh")
-async def set_mrh(symbol: str, mrh_price: float = Form(...), mrh_date: str = Form(default="")):
+async def set_mrh(symbol: str, mrh_price: float = Form(...), mrh_date: str = Form(default=""),
+                  account: int = Form(default=1)):
     symbol = symbol.upper()
+    if db.get_positions(symbol, account_id=account):
+        db.set_position_high(symbol, account, mrh_price)
+        if mrh_date:
+            db.upsert_watchlist(symbol, {"mrh_date": mrh_date})
+        return RedirectResponse(url=f"/position/{symbol}?account={account}", status_code=303)
     db.upsert_watchlist(symbol, {
         "mrh_price": mrh_price,
         "mrh_date": mrh_date if mrh_date else datetime.utcnow().strftime("%Y-%m-%d"),
@@ -751,6 +769,7 @@ async def log_position_sale(
         from urllib.parse import quote_plus
         return RedirectResponse(url=f"/position/{symbol}?account={account_id}&sale=error:{quote_plus(str(e))}",
                                 status_code=303)
+    _refresh_if_sold(symbol)
     from urllib.parse import quote_plus
     sign = "+" if t["profit_gbp"] >= 0 else "-"
     msg = f"Sale logged: {sign}£{abs(t['profit_gbp']):,.2f}. {t['account_name']} fund now £{t['fund_after']:,.2f}"
@@ -875,7 +894,7 @@ async def import_apply(
     amount_gbp: list[float] = Form(...),
     fx_rate: list[float] = Form(...),
     date: list[str] = Form(...),
-    entry_level: list[str] = Form(...),
+    mrh: list[str] = Form(...),
 ):
     results = []
     # Apply in date order, buys before sells on the same day, so a sell never precedes its buy
@@ -885,10 +904,12 @@ async def import_apply(
             "side": side[i], "symbol": symbol[i], "account_id": account_id[i],
             "shares": shares[i], "price_usd": price_usd[i], "amount_gbp": amount_gbp[i],
             "fx_rate": fx_rate[i], "date": date[i],
-            "entry_level": (float(entry_level[i]) if entry_level[i] else None),
+            "mrh": (float(mrh[i]) if mrh[i] else None),
         }
         try:
             results.append({"ok": True, "text": trade_import.apply_row(row)})
+            if row["side"] == "sell":
+                _refresh_if_sold(row["symbol"].upper())
         except Exception as e:
             logger.exception("Trade import failed for %s", symbol[i])
             results.append({"ok": False, "text": f"{symbol[i]} {side[i]}: {e}"})

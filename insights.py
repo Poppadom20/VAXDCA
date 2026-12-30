@@ -141,9 +141,8 @@ def holdings() -> list:
             w = db.get_watchlist_item(sym) or {}
             stock = db.get_stock(sym) or {}
             price = _price(sym, w.get("current_price")) or avg
-            # The plan stays anchored to the high used when you first bought
-            first = min(entries, key=lambda p: p["entry_date"])
-            mrh = first.get("mrh_used") or w.get("mrh_price")
+            # The plan stays anchored to the high you entered on until the position is sold
+            mrh = db.position_high(sym, acc["id"]) or w.get("mrh_price")
             calc = w.get("calculator_pct")
             last_buy = max(_d(p["entry_date"]) for p in entries)
             closes = [c for d, c in _history(sym, last_buy).items() if last_buy <= d <= _closed_days()]

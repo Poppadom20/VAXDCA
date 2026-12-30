@@ -232,7 +232,7 @@ details > summary::-webkit-details-marker { display:none; }
   </div>
   <div class="col-6 col-md-2">
     <div class="g-card g-card-amber">
-      <span class="g-label">Most Recent High</span>
+      <span class="g-label">{{ 'High You Entered On' if locked_high else 'Most Recent High' }}</span>
       <div class="fs-3 fw-bold neon-amber" style="line-height:1.1">{{ fmt_usd(item.mrh_price) }}</div>
       <div style="color:rgba(255,255,255,.3);font-size:0.72rem;margin-top:0.2rem">{{ item.mrh_date or '—' }}</div>
     </div>
@@ -463,6 +463,7 @@ details > summary::-webkit-details-marker { display:none; }
         <div class="row g-2 mt-1">
           <div class="col-md-6">
             <form method="post" action="/position/{{ item.symbol }}/set-mrh" class="d-flex gap-2 flex-wrap">
+              <input type="hidden" name="account" value="{{ active_account.id }}">
               <input type="number" name="mrh_price" class="form-control form-control-sm bg-dark text-white border-secondary"
                      placeholder="Override MRH ($)" step="0.01" value="{{ item.mrh_price or '' }}" style="max-width:160px">
               <input type="date" name="mrh_date" class="form-control form-control-sm bg-dark text-white border-secondary"
@@ -641,13 +642,13 @@ details > summary::-webkit-details-marker { display:none; }
           <div class="col-6">
             <label class="form-label small text-muted" style="font-size:0.7rem">
               MRH Used ($)
-              <span style="color:rgba(255,255,255,.25);font-size:0.62rem"> — your MRH at time of entry</span>
+              <span style="color:rgba(255,255,255,.25);font-size:0.62rem">{{ ' — kept until you sell' if locked_high else ' — stays until you sell' }}</span>
             </label>
             <input type="number" name="mrh_used" id="le-mrh"
                    class="form-control form-control-sm bg-dark text-white border-secondary"
                    placeholder="{{ "%.2f"|format(item.mrh_price) if item.mrh_price else 'e.g. 243.37' }}"
                    step="0.01" min="0"
-                   value="{{ "%.2f"|format(item.mrh_price) if item.mrh_price else '' }}">
+                   value="{{ "%.2f"|format(item.mrh_price) if item.mrh_price else '' }}" {{ 'readonly' if locked_high }}>
           </div>
           <div class="col-6">
             <label class="form-label small text-muted" style="font-size:0.7rem">Notes</label>

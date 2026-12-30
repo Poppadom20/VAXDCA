@@ -340,10 +340,56 @@ def remove_from_watchlist(symbol):
 
 # --- Positions ---
 
+def _position_high(conn, symbol: str, account_id: int = None):
+    sql, args = "SELECT mrh_used FROM positions WHERE symbol=? AND mrh_used > 0", [symbol.upper()]
+    if account_id is not None:
+        sql, args = sql + " AND account_id=?", args + [account_id]
+    row = conn.execute(sql + " ORDER BY entry_date, id LIMIT 1", args).fetchone()
+    return row["mrh_used"] if row else None
+
+
+def position_high(symbol: str, account_id: int = None):
+    """The high an open position was entered on, kept until it is fully sold. None if not held."""
+    with get_conn() as conn:
+        return _position_high(conn, symbol, account_id)
+
+
+def _set_position_high(conn, symbol: str, account_id: int, high: float):
+    symbol = symbol.upper()
+    conn.execute("UPDATE positions SET mrh_used=? WHERE symbol=? AND account_id=?", (high, symbol, account_id))
+    # The watchlist row drives the chart, screener and signals, so it follows the position
+    lead = _position_high(conn, symbol)
+    conn.execute("""UPDATE watchlist SET mrh_date=CASE WHEN ABS(mrh_price-?)<0.005 THEN mrh_date END,
+                    mrh_price=?, current_drop_pct=(?-current_price)/? WHERE symbol=?""",
+                 (lead, lead, lead, lead, symbol))
+
+
+def set_position_high(symbol: str, account_id: int, high: float):
+    """Correct the high for a whole position: every buy in it shares one."""
+    with get_conn() as conn:
+        _set_position_high(conn, symbol, account_id, high)
+        conn.commit()
+
+
+def lock_position_highs(symbol: str, high: float):
+    """Buys saved before highs were kept with them: fix them to the high shown for them today."""
+    with get_conn() as conn:
+        for r in conn.execute("SELECT DISTINCT account_id FROM positions WHERE symbol=?", (symbol,)).fetchall():
+            if high and _position_high(conn, symbol, r["account_id"]) is None:
+                _set_position_high(conn, symbol, r["account_id"], high)
+        conn.commit()
+
+
 def add_position(symbol, entry_level, entry_price_usd, shares_bought,
                  amount_gbp, amount_usd, fx_rate, entry_date, notes="", account_id=1,
                  mrh_used=None):
+    """Record a buy. The first one sets the position's high; later ones keep it."""
     with get_conn() as conn:
+        locked = _position_high(conn, symbol, account_id)
+        if not mrh_used:
+            w = conn.execute("SELECT mrh_price FROM watchlist WHERE symbol=?", (symbol,)).fetchone()
+            mrh_used = w["mrh_price"] if w else None
+        mrh_used = locked or mrh_used
         conn.execute("""
             INSERT INTO positions
             (symbol, account_id, entry_level, entry_price_usd, shares_bought,
@@ -352,6 +398,8 @@ def add_position(symbol, entry_level, entry_price_usd, shares_bought,
         """, (symbol, account_id, entry_level, entry_price_usd, shares_bought,
               amount_gbp, amount_usd, fx_rate, entry_date, notes, mrh_used))
         conn.execute("UPDATE watchlist SET invested=1 WHERE symbol=?", (symbol,))
+        if mrh_used:
+            _set_position_high(conn, symbol, account_id, mrh_used)
         # A filled limit order is no longer pending: drop the matching one (same stock, ~same size)
         row = conn.execute(
             "SELECT id FROM pending_orders WHERE symbol=? AND account_id=? AND order_type='buy' "
@@ -435,11 +483,14 @@ def update_position(position_id: int, symbol: str, entry_level: float,
         conn.execute("""
             UPDATE positions
             SET entry_level=?, entry_price_usd=?, shares_bought=?,
-                amount_gbp=?, amount_usd=?, fx_rate=?, entry_date=?, notes=?, mrh_used=?
+                amount_gbp=?, amount_usd=?, fx_rate=?, entry_date=?, notes=?
             WHERE id=? AND symbol=?
         """, (entry_level, entry_price_usd, shares_bought,
-              amount_gbp, amount_usd, fx_rate, entry_date, notes, mrh_used,
+              amount_gbp, amount_usd, fx_rate, entry_date, notes,
               position_id, symbol.upper()))
+        row = conn.execute("SELECT account_id FROM positions WHERE id=?", (position_id,)).fetchone()
+        if row and mrh_used:
+            _set_position_high(conn, symbol, row["account_id"], mrh_used)
         conn.commit()
 
 
