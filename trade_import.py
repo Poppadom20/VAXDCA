@@ -15,6 +15,7 @@ import re
 import requests
 from datetime import datetime
 
+import analysis
 import database as db
 import fetcher
 
@@ -115,11 +116,10 @@ def _parse_json(text: str):
 
 
 def _snap_level(price: float, mrh: float | None) -> float:
-    """Drop from MRH snapped to the nearest 10% calculator level (-0.1 … -0.9)."""
+    """Deepest 10% level (-0.1 … -0.9) the price has passed; -0.1 if it is above them all."""
     if not mrh:
         return -0.2
-    drop = price / mrh - 1
-    return max(-0.9, min(-0.1, round(drop * 10) / 10))
+    return analysis.step_reached(price, mrh, [-n / 10 for n in range(1, 10)]) or -0.1
 
 
 def build_rows(raw: list[dict], default_account_id: int | None = None) -> list[dict]:

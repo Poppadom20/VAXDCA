@@ -298,6 +298,17 @@ def compute_signal_status(mrh_price: Optional[float], current_price: float,
 # Calculator: entry points, allocations, exit targets
 # ---------------------------------------------------------------------------
 
+def step_reached(price: float, mrh_price: float, levels) -> Optional[float]:
+    """
+    The deepest entry level a price has fully passed, or None if it is above them all.
+
+    Never the nearest: 26% below the high is past -20% but has not reached -30%.
+    Compared in whole cents, so a fill at the displayed step price counts as reaching it.
+    """
+    passed = [lv for lv in levels if round(price, 2) <= round(mrh_price * (1 + lv), 2)]
+    return min(passed, default=None)
+
+
 def build_calculator(symbol: str, mrh_price: float, calculator_pct: int,
                      total_gbp: float, fx_rate: float,
                      filled_entries: List[float] = None) -> dict:

@@ -414,6 +414,13 @@ async def position_detail(request: Request, symbol: str, account: int = Query(de
     current_price = item.get("current_price") or 0
 
     positions = db.get_positions(symbol, account_id=active_account["id"])
+    # Show each buy on the deepest step its price passed; the saved label may predate that rule
+    if calc_pct in CALCULATORS:
+        for p in positions:
+            high = p.get("mrh_used") or mrh_price
+            if high:
+                p["entry_level"] = analysis.step_reached(
+                    p["entry_price_usd"], high, CALCULATORS[calc_pct]["entries"]) or p["entry_level"]
     filled_levels = [p["entry_level"] for p in positions]
     summary = analysis.compute_position_summary(positions)
 
